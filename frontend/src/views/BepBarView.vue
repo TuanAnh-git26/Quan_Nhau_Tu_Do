@@ -329,7 +329,7 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
           <div><span class="column-dot"></span><h3>Mới</h3></div>
           <span class="column-count">{{ newItems.length }}</span>
         </header>
-        <div v-if="newItems.length" class="ticket-list">
+        <div v-if="newItems.length" class="ticket-list" tabindex="0" role="region" aria-label="Món mới">
           <article v-for="item in newItems" :key="item.MaCTOrder" class="kitchen-ticket">
             <div class="ticket-topline">
               <strong>Bàn {{ item.SoBan }}</strong>
@@ -361,7 +361,7 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
           <div><span class="column-dot"></span><h3>Đang chế biến</h3></div>
           <span class="column-count">{{ cookingItems.length }}</span>
         </header>
-        <div v-if="cookingItems.length" class="ticket-list">
+        <div v-if="cookingItems.length" class="ticket-list" tabindex="0" role="region" aria-label="Món đang chế biến">
           <article v-for="item in cookingItems" :key="item.MaCTOrder" class="kitchen-ticket">
             <div class="ticket-topline">
               <strong>Bàn {{ item.SoBan }}</strong>
@@ -391,7 +391,7 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
           <div><span class="column-dot"></span><h3>Hoàn tất</h3></div>
           <span class="column-count">{{ completedItems.length }}</span>
         </header>
-        <div v-if="completedItems.length" class="ticket-list">
+        <div v-if="completedItems.length" class="ticket-list" tabindex="0" role="region" aria-label="Món hoàn tất">
           <article v-for="item in completedItems" :key="item.MaCTOrder" class="kitchen-ticket ticket-finished">
             <div class="ticket-topline">
               <strong>Bàn {{ item.SoBan }}</strong>
@@ -513,6 +513,15 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
 .column-completed .column-dot { background:#36a477; }
 .column-count { min-width:23px; padding:3px 7px; text-align:center; border-radius:20px; background:#edf1f5; color:#627386; font-size:10px; font-weight:800; }
 .ticket-list { display:flex; flex-direction:column; gap:10px; }
+@media screen {
+  .ticket-list {
+    max-height:clamp(320px, 100dvh - 216px, 734px);
+    overflow-y:auto;
+    scrollbar-width:thin;
+    scrollbar-color:#91a7b9 transparent;
+  }
+  .kitchen-ticket { flex:none; overflow-wrap:anywhere; }
+}
 .kitchen-ticket { padding:13px; border:1px solid #e6ebf0; border-radius:9px; background:#fff; box-shadow:0 3px 10px rgba(30,51,72,.025); }
 .ticket-topline { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .ticket-topline strong { color:#1f3a52; font-size:13px; }
@@ -560,4 +569,16 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
 .notifications-empty { padding:22px 10px 12px; text-align:center; color:#9aa6b1; font-size:10px; }
 @media (max-width: 1100px) { .kitchen-board { grid-template-columns:1fr; } .board-column { min-height:220px; } .column-empty { min-height:140px; } .kitchen-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width: 680px) { .kitchen-heading { align-items:stretch; flex-direction:column; } .kitchen-heading-actions { align-items:stretch; } .branch-field, .branch-field select { min-width:0; width:100%; } .kitchen-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } .kitchen-toolbar { align-items:stretch; flex-direction:column; } .kitchen-search { width:100%; } .kitchen-footnote { flex-direction:column; } }
+@media screen and (max-height: 950px) {
+  .ticket-details { margin-top:6px; }
+  .ticket-bottom { margin-top:8px; padding-top:7px; }
+}
+@media screen and (max-height: 900px) {
+  .ticket-list { gap:6px; }
+  .board-column .ticket-list .kitchen-ticket { padding-block:7px; }
+  .kitchen-ticket h4 { margin:4px 0 0; }
+  .ticket-area { margin-top:0; }
+  .ticket-details { margin-top:3px; gap:1px; }
+  .ticket-bottom { margin-top:4px; padding-top:4px; }
+}
 </style>
