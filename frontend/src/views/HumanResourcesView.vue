@@ -1,4 +1,5 @@
 <script setup>
+const props = defineProps({user: { type: Object, required: true }})
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
 import '../styles/qntd-modules.css'
@@ -9,7 +10,7 @@ const tabs = [
   { id: 'contracts', name: 'Hợp đồng' }, { id: 'shifts', name: 'Ca làm' },
   { id: 'attendance', name: 'Chấm công' }, { id: 'payrolls', name: 'Bảng lương' }
 ]
-const tab = ref('employees'), branches = ref([]), employees = ref([]), positions = ref([]), shifts = ref([])
+const tab = ref(props.user.TenVaiTro === 'Ke toan' ? 'payrolls' : 'employees'), branches = ref([]), employees = ref([]), positions = ref([]), shifts = ref([])
 const branch = ref(''), month = ref(new Date().toLocaleDateString('sv-SE').slice(0, 7)), q = ref('')
 const contextError = ref('')
 const rows = ref([]), total = ref(0), page = ref(1), pageSize = ref(10), dashboard = ref({})
@@ -100,6 +101,7 @@ async function base() {
     if (!branch.value && branches.value.length) branch.value = String(branches.value[0].MaCS)
     if (!branches.value.length) contextError.value = 'Không có cơ sở đang hoạt động hoặc cơ sở chưa được phân quyền.'
     const params = branch.value ? { MaCS: branch.value } : {}
+    if (props.user.TenVaiTro === 'Ke toan') return
     const [positionsResult, employeesResult, shiftsResult] = await Promise.allSettled([
       api.get('/hr/positions'),
       api.get('/hr/employees', { params: { ...params, per_page: 100 } }),
@@ -246,7 +248,7 @@ onMounted(async () => { await base(); await load() })
       </div>
     </div>
     <div class="flex flex-wrap gap-2 rounded-xl border bg-white p-2">
-      <button v-for="t in tabs" :key="t.id" @click="tab=t.id" class="rounded-lg px-3 py-2 text-sm font-semibold" :class="tab===t.id ? 'bg-slate-800 text-white' : 'hover:bg-slate-100'">{{ t.name }}</button>
+      <button v-for="t in tabs.filter(x => props.user.TenVaiTro !== 'Ke toan' || x.id === 'payrolls')" :key="t.id" @click="tab=t.id" class="rounded-lg px-3 py-2 text-sm font-semibold" :class="tab===t.id ? 'bg-slate-800 text-white' : 'hover:bg-slate-100'">{{ t.name }}</button>
     </div>
     <section class="rounded-xl border bg-white p-4">
       <div class="mb-4 flex flex-wrap gap-2" v-if="tab === 'employees' || tab === 'positions'">
@@ -262,8 +264,8 @@ onMounted(async () => { await base(); await load() })
         </label>
         <label v-if="tab==='payrolls'" class="text-xs font-semibold">Kỳ lương<input v-model="month" type="month" class="mt-1 rounded-lg border p-2" /></label>
         <button class="rounded-lg border px-4 py-2 text-sm" @click="page=1;load()">Lọc</button>
-        <button v-if="tab==='payrolls'" class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white" @click="generatePayroll">Tính bảng lương</button>
-        <button v-else class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white" @click="open()">+ Thêm mới</button>
+        <button v-if="props.user.TenVaiTro==='Nhan su' && tab==='payrolls'" class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white" @click="generatePayroll">Tính bảng lương</button>
+        <button v-else-if="tab!=='payrolls'" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white" @click="open()">+ Thêm mới</button>
       </div>
       <div class="overflow-x-auto"><table class="w-full min-w-[820px] border-collapse text-left text-xs">
         <thead class="bg-slate-50"><tr><th v-for="[key,label] in columns" :key="key" class="p-3">{{ label }}</th><th class="p-3">Thao tác</th></tr></thead>
@@ -275,7 +277,7 @@ onMounted(async () => { await base(); await load() })
             <button v-if="tab==='contracts' && row.TrangThai==='Hieu luc'" class="rounded border px-2 py-1" @click="action(row,'end')">Kết thúc</button>
             <button v-if="tab==='shifts'" class="rounded border px-2 py-1" @click="action(row,'disable')">Ngừng ca</button>
             <template v-if="tab==='attendance'"><button v-if="!row.GioVao && !row.LoaiNghi" class="rounded border px-2 py-1" @click="action(row,'in')">Vào ca</button><button v-if="row.GioVao && !row.GioRa" class="rounded border px-2 py-1" @click="action(row,'out')">Ra ca</button></template>
-            <template v-if="tab==='payrolls'"><button v-if="['Nhap','Can dieu chinh'].includes(row.TrangThai)" class="rounded border px-2 py-1" @click="open(row)">Sửa tiền</button><button v-if="['Nhap','Can dieu chinh'].includes(row.TrangThai)" class="rounded border px-2 py-1" @click="action(row,'submit')">Trình</button><button v-if="row.TrangThai==='Cho ke toan'" class="rounded border px-2 py-1" @click="action(row,'return')">Trả lại</button><button v-if="row.TrangThai==='Cho ke toan'" class="rounded border px-2 py-1" @click="action(row,'approve')">Chốt</button></template>
+            <template v-if="tab==='payrolls'"><button v-if="props.user.TenVaiTro==='Nhan su' && ['Nhap','Can dieu chinh'].includes(row.TrangThai)" class="rounded border px-2 py-1" @click="open(row)">Sửa tiền</button><button v-if="props.user.TenVaiTro==='Nhan su' && ['Nhap','Can dieu chinh'].includes(row.TrangThai)" class="rounded border px-2 py-1" @click="action(row,'submit')">Trình</button><button v-if="props.user.TenVaiTro==='Ke toan' && row.TrangThai==='Cho ke toan'" class="rounded border px-2 py-1" @click="action(row,'return')">Trả lại</button><button v-if="props.user.TenVaiTro==='Ke toan' && row.TrangThai==='Cho ke toan'" class="rounded border px-2 py-1" @click="action(row,'approve')">Chốt</button></template>
           </div></td>
         </tr><tr v-if="!rows.length"><td :colspan="columns.length+1" class="p-8 text-center text-slate-500">{{ busy ? 'Đang tải...' : 'Không có dữ liệu.' }}</td></tr></tbody>
       </table></div>

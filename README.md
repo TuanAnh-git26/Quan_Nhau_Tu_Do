@@ -1,164 +1,85 @@
-# QUÁN NHẬU TỰ DO – NHÓM 8 | TRIỂN KHAI TUẦN 4
+# Quán Nhậu Tự Do · Nhóm 8
 
-Bộ source khởi tạo hệ thống quản lý Quán Nhậu Tự Do theo báo cáo Nhóm 8. Bản này được cấu hình cho môi trường XAMPP/phpMyAdmin hiện có của nhóm.
+Bản đối chiếu báo cáo, phát triển từ commit d986cdb. Laravel 12, Sanctum, Vue 3, Vite và MySQL/MariaDB. 42 bảng nghiệp vụ và bảng quản lý migration của Laravel. Tài liệu Tuần 4 trong docs mô tả phiên bản cũ.
 
-## 1. Công nghệ
+## 1. Cài mới trên Windows và XAMPP
 
-- Backend: PHP 8.2+ / Laravel 12 / REST API.
-- Frontend: Vue 3 + Vite.
-- Database: MySQL 8.0.16+ hoặc MariaDB 10.3+ (InnoDB, utf8mb4).
-- Quản lý mã nguồn: Git.
+Cần PHP 8.2 trở lên có pdo_mysql, mbstring, openssl, fileinfo, xml, curl, Composer 2, Node.js 22.12 trở lên và npm. Đã thử với MariaDB 11.8.10. Tài khoản database cần quyền tạo trigger. Tạo database rỗng tên quan_nhau_tu_do, bộ ký tự utf8mb4.
 
-Laravel 12 được chọn để tương thích PHP 8.2.12 đang có trong XAMPP của nhóm. Laravel hỗ trợ MySQL/MariaDB; xem tài liệu chính thức tại https://laravel.com/docs/12.x/database.
-
-## 2. Phạm vi source Tuần 4
-
-- Cấu trúc backend Laravel và frontend Vue 3.
-- Schema MySQL gồm 42 bảng nghiệp vụ theo các cụm trong báo cáo.
-- Khóa chính, khóa ngoại, khóa ghép, CHECK, UNIQUE và chỉ mục phù hợp MySQL/MariaDB.
-- Dữ liệu mẫu cho cơ sở, danh mục món, món ăn/đồ uống và giá theo cơ sở.
-- REST API cho cơ sở, danh mục món và món.
-- Giao diện quản lý danh mục và thực đơn: thêm, xem, sửa, ngừng bán; lọc theo cơ sở, danh mục, trạng thái và tìm kiếm.
-- Không xóa vật lý món đã phát sinh nghiệp vụ; thao tác xóa chuyển trạng thái sang “Ngừng bán”.
-
-Đây là bản khởi tạo và chức năng CRUD đầu tiên của Tuần 4, chưa phải hệ thống hoàn chỉnh 8 phân hệ. Đăng nhập/phân quyền đầy đủ, WebSocket, PWA offline, thanh toán thật, in hóa đơn, kiểm thử tải và triển khai máy chủ sẽ được tích hợp ở các giai đoạn sau.
-
-## 3. Yêu cầu cài đặt
-
-1. PHP 8.2+ và extension `pdo_mysql`, `mysqli`, `mbstring`, `openssl`, `fileinfo`, `tokenizer`, `xml`, `ctype`, `json`, `bcmath`.
-2. Composer 2.
-3. Node.js 20+ và npm.
-4. XAMPP với MySQL/MariaDB đang chạy.
-5. Visual Studio Code (khuyến nghị).
-
-Kiểm tra:
+Từ thư mục backend chạy trong Command Prompt.
 
 ```bat
-php -v
-where php
-php -m | findstr /I "pdo_mysql mysqli"
-composer --version
-node -v
-npm -v
-```
-
-## 4. Chuẩn bị database trong phpMyAdmin
-
-1. Mở XAMPP Control Panel và nhấn Start tại Apache, MySQL.
-2. Mở `http://localhost/phpmyadmin`.
-3. Database `quan_nhau_tu_do` đã tạo trước đó có thể được giữ nguyên nếu đang rỗng. Nếu chưa có, tạo database mới cùng tên, collation `utf8mb4_unicode_ci`.
-4. Không tạo bảng thủ công; Laravel sẽ tạo 42 bảng bằng migration.
-
-Hướng dẫn chi tiết: `docs/HUONG_DAN_MYSQL_XAMPP_WINDOWS.md`.
-
-## 5. Chạy Backend Laravel
-
-Mở Terminal tại thư mục `backend`:
-
-```bat
-copy .env.example .env
 composer install
+copy .env.example .env
 php artisan key:generate
+```
+
+Cập nhật DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME và DB_PASSWORD trong .env trước khi chạy các lệnh sau. Dùng cùng múi giờ Việt Nam trên PHP và máy chủ database.
+
+```bat
 php artisan config:clear
-```
-
-Cấu hình `backend/.env` theo tài khoản MySQL thực tế. Mặc định XAMPP thường là:
-
-```env
-DB_CONNECTION=mysql
-DB_HOST=127.0.0.1
-DB_PORT=3306
-DB_DATABASE=quan_nhau_tu_do
-DB_USERNAME=root
-DB_PASSWORD=
-DB_CHARSET=utf8mb4
-DB_COLLATION=utf8mb4_unicode_ci
-```
-
-Nếu MySQL của bạn có mật khẩu, nhập mật khẩu đó vào `DB_PASSWORD`.
-
-Tạo bảng và dữ liệu mẫu:
-
-```bat
 php artisan migrate --seed
-```
-
-Khởi động API:
-
-```bat
+php artisan qntd:make-admin quantri
 php artisan serve --host=127.0.0.1 --port=8000
 ```
 
-API kiểm tra:
+Migration đầu tiên tự đọc database/schema_mysql.sql. Hai migration sau bổ sung mã đồng bộ và ràng buộc nghiệp vụ. Không nạp SQL lần thứ hai. Chạy database/check_42_tables.sql để kiểm tra số bảng.
 
-- `http://127.0.0.1:8000/api/health`
-- `http://127.0.0.1:8000/api/branches`
-- `http://127.0.0.1:8000/api/categories`
-- `http://127.0.0.1:8000/api/menu-items?MaCS=1`
-
-## 6. Chạy Frontend Vue 3
-
-Mở Terminal thứ hai tại thư mục `frontend`:
+Từ thư mục frontend trong cửa sổ khác chạy các lệnh sau.
 
 ```bat
 copy .env.example .env
-npm install
+npm ci
 npm run dev
 ```
 
-Mở URL Vite hiển thị trong Terminal, thường là `http://localhost:5173`.
+Mở thêm một cửa sổ ở frontend và chạy `npm run live`. Truy cập http://127.0.0.1:5173. Đăng nhập quản trị, tạo nhân viên và tài khoản theo vai trò trong cùng cơ sở. Tài khoản quản trị tổ chức dữ liệu và cấp quyền. Dùng tài khoản nghiệp vụ tương ứng để lập và duyệt.
 
-## 7. API chính
+## 2. Cập nhật dự án đã có dữ liệu
 
-| Method | Endpoint | Chức năng |
-|---|---|---|
-| GET | `/api/health` | Kiểm tra API và database |
-| GET | `/api/branches` | Danh sách cơ sở |
-| GET/POST | `/api/categories` | Xem/thêm danh mục |
-| PUT | `/api/categories/{id}` | Sửa danh mục |
-| DELETE | `/api/categories/{id}` | Ngừng hoạt động danh mục |
-| GET/POST | `/api/menu-items` | Xem/thêm món |
-| PUT | `/api/menu-items/{id}` | Sửa món/giá theo cơ sở |
-| DELETE | `/api/menu-items/{id}` | Ngừng bán món |
+1. Sao lưu database cùng tệp .env trước khi nâng cấp. Giữ nguyên APP_KEY. Kiểm tra trên bản sao trước. Không chạy migrate:fresh.
+2. Ở backend chạy `composer install`, `php artisan config:clear` và `php artisan migrate:status`. Nếu đã dùng Laravel migration từ đầu, chạy `php artisan migrate`. Nếu trước đây chỉ nhập SQL thủ công, đối chiếu schema trước và chỉ chạy migration còn thiếu với `php artisan migrate --path=database/migrations/TEN_FILE.php`. Không chạy lại migration tạo 42 bảng trên database đã có bảng.
+3. Trước migration 000003, kiểm tra mã cổng trùng bằng `SELECT MaGiaoDichCong, COUNT(*) FROM THANH_TOAN WHERE MaGiaoDichCong IS NOT NULL GROUP BY MaGiaoDichCong HAVING COUNT(*) > 1`. Đối soát dữ liệu nếu có trùng. Kiểm tra các phiếu nháp cũ thiếu lý do nhập không PO.
+4. Chạy `php artisan db:seed --class=RolePermissionSeeder` nếu thiếu quyền mẫu. Seeder chỉ bổ sung quyền. Rà lại quyền đã gán trước đó.
+5. Thêm LIVE_NOTIFICATIONS=true vào backend/.env. Giữ SANCTUM_STATEFUL_DOMAINS có 127.0.0.1:5173,localhost:5173. Ở frontend chạy `npm ci` và khởi động lại các tiến trình như mục 1.
 
-## 8. Kiểm tra 42 bảng
+## 3. Kiểm tra nghiệp vụ
 
-Trong phpMyAdmin, chọn database `quan_nhau_tu_do`, mở tab SQL và chạy nội dung `backend/database/check_42_tables.sql`. Kết quả mong đợi: `so_bang_nghiep_vu = 42`. Ngoài ra có bảng `migrations` do Laravel quản lý.
+- Phục vụ đặt bàn. VITE_HOLD_MINUTES mặc định 120 phút, có thể chỉnh giờ kết thúc trước khi lưu. Phục vụ và Thu ngân có bộ lọc bàn, ngày và trạng thái trong danh sách order tương ứng.
+- Mua hàng lập, trình, đánh dấu gửi PO. Ban giám đốc duyệt hoặc từ chối bằng tài khoản riêng. Đã gửi là thao tác ghi nhận của Mua hàng, chưa tích hợp hệ thống gửi đơn của nhà cung cấp.
+- Kho lập hai nháp 8 kg cho PO 10 kg. Sau khi xác nhận phiếu đầu, phiếu sau bị chặn. Hủy nháp và lập lại theo phần còn lại. Nhập không PO cần chứng từ, lý do và người xác nhận. Đối chiếu theo từng nguyên liệu, khóa PO khi cập nhật.
+- Bếp hoặc Bar chọn nguyên liệu và gửi đề nghị. PHIEU_XUAT_KHO.DeNghi lưu các dòng đề nghị dạng JSON. Kho xác nhận trong Xuất kho FIFO. Chỉ bước này phân bổ lô và trừ tồn. Nếu thiếu hàng, phiếu vẫn chờ. Nút in dùng hộp thoại trình duyệt cho danh sách đang hiển thị.
+- Thu ngân giảm thủ công cần lý do và Giám sát cùng cơ sở xác nhận bằng mật khẩu. Hóa đơn đã chốt được bảo vệ bằng trigger, cho phép gắn báo cáo cuối ca một lần.
+- Nhân sự lập, sửa và trình lương. Kế toán trả hoặc chốt. Bản này chặn kỳ không có bản ghi công hoặc có ca thiếu giờ mà không đăng ký nghỉ. Chưa thể suy ra ca bị bỏ hẳn khỏi dữ liệu khi không có lịch độc lập để so sánh.
 
-## 9. Lưu ý quan trọng
+## 4. Mất mạng và WebSocket
 
-- `php artisan migrate:fresh --seed` xóa toàn bộ bảng và dữ liệu trước khi tạo lại; chỉ dùng trên database thử nghiệm.
-- Schema giữ tên bảng/cột theo báo cáo (ví dụ `MON`, `MaMon`).
-- Để thay thế partial unique index của PostgreSQL, bảng `PHIEU_ORDER` có thêm cột sinh `MaBanOrderMo` và unique index tương ứng; cột này không làm tăng số bảng nghiệp vụ.
-- Chỉ mục FIFO được chuyển sang index ghép thông thường do MySQL/MariaDB không có partial index như PostgreSQL.
-- Kiểm tra phiên bản MySQL/MariaDB bằng `SELECT VERSION();`. Các CHECK constraint cần MySQL 8.0.16+ hoặc MariaDB đủ mới (khuyến nghị MariaDB 10.3+).
-- Báo cáo mô tả chi tiết kiểu dữ liệu cho một số bảng trọng tâm; một số trường của các bảng còn lại là đề xuất triển khai dựa trên ERD và mô tả nghiệp vụ, cần nhóm đối chiếu trước khi dùng dữ liệu thật.
-- Đây là bản demo Tuần 4, chưa có đầy đủ xác thực và phân quyền production. Không nhập dữ liệu khách hàng/nhân viên thật.
+Dùng `npm run build` để tạo PWA trong frontend/dist. Kiểm tra qua localhost hoặc HTTPS. Khi triển khai cần chuyển tiếp /api, /login và /sanctum tới Laravel, /live tới ws://127.0.0.1:8787 và cho phép nâng cấp kết nối WebSocket. Dịch vụ Node chỉ phát tín hiệu tải lại, dữ liệu nghiệp vụ lấy qua API có xác thực. Khi dịch vụ dừng, màn hình dùng chu kỳ dự phòng 5 giây. Vite dev dùng proxy có sẵn. Service Worker chỉ bật cho bản build.
 
+Nạp phiên, sơ đồ bàn và thực đơn trước khi thử mất mạng. Chọn bàn trống, lập nháp và bấm gửi để lưu vào IndexedDB. Nháp chưa bấm gửi sẽ mất khi rời màn hình. Có thể xếp hàng món thêm trên order đã mở và yêu cầu thanh toán trên hóa đơn đang xem. Khi online, mở lại đúng tài khoản và cơ sở, kiểm tra mục Chờ đồng bộ. Cùng mã được dùng lại. Nếu giá thay đổi hoặc bàn không còn trống, kiểm tra thực tế trước khi bỏ yêu cầu và lập lại. Không xóa dữ liệu trình duyệt khi còn yêu cầu. Không dùng chung hồ sơ trình duyệt giữa các thiết bị không tin cậy.
 
-## Cập nhật danh mục thực đơn công khai
+## 5. Cổng thanh toán
 
-Sau khi đã cài đặt và chạy migration, từ thư mục `backend` chạy:
+Giao dịch tiền mặt được xác nhận trên máy chủ. Thẻ/QR mặc định chờ đối soát. Nút Tra cứu tại cổng gọi bộ kết nối HTTPS trên máy chủ. Cần nhà cung cấp hoặc dịch vụ trung gian có thể tra cứu theo MaYeuCau. Thiết lập PAYMENT_STATUS_URL và PAYMENT_STATUS_TOKEN riêng tại backend/.env rồi chạy `php artisan config:clear`. Không đưa token vào Vue hoặc Git.
 
-```bash
-php artisan db:seed --class=OfficialMenuSeeder
+Laravel gửi GET kèm tham số MaYeuCau và Bearer token. Phản hồi JSON từ dịch vụ đã xác thực cần khớp mã, tiền tệ, số tiền và có mã giao dịch ngoài duy nhất.
+
+```json
+{"MaYeuCau":"ma-cua-he-thong","MaGiaoDichCong":"ma-cua-cong","TienTe":"VND","SoTien":10000,"TrangThaiGD":"Thanh cong"}
 ```
 
-Seeder bổ sung danh sách cơ sở và 24 món có tên được xác minh từ nguồn công khai, không xóa dữ liệu hiện có. Xem `docs/DU_LIEU_THUC_DON_CONG_KHAI.md` để biết giới hạn nguồn dữ liệu và `docs/GIA_THAM_KHAO_WEBSITE.csv` để tham khảo giá hiển thị trên trang chủ. Không chạy `migrate:fresh`.
+Kết quả cuối được chấp nhận là Thanh cong hoặc That bai. Nếu chưa có cấu hình, không kết nối được hoặc dữ liệu không khớp, giữ chờ. Chưa có hợp đồng với cổng cụ thể, luồng tạo QR, gửi lệnh thu tiền và chữ ký riêng của nhà cung cấp cần kết nối riêng. Không dùng dữ liệu mô phỏng để xác nhận tiền thật.
 
+## 6. Kiểm thử và vận hành
 
-## Khởi tạo lần đầu – Nhóm 8 (phiên bản báo cáo v3)
+Tạo database rỗng quan_nhau_tu_do_test. Sao chép .env thành .env.testing, chỉnh APP_ENV=testing và DB_DATABASE=quan_nhau_tu_do_test, tắt LIVE_NOTIFICATIONS, bỏ thông tin cổng thật. Kiểm tra biến môi trường hệ điều hành không ghi đè cấu hình thử. Chạy trong backend.
 
-1. Sao lưu cơ sở dữ liệu nếu đã có dữ liệu. Chỉnh `backend/.env` để trỏ tới **đúng database** trên XAMPP.
-2. Với **database hoàn toàn mới**, nạp `backend/database/schema_mysql.sql` theo hướng dẫn dự án, sau đó kiểm tra migration hiện có trước khi chạy `php artisan migrate`. **Không dùng `migrate:fresh` trên database đang sử dụng.**
-3. Từ thư mục `backend`, chạy `php artisan migrate:status` và `php artisan db:seed` (phân quyền mẫu được bổ sung qua `RolePermissionSeeder`). Nếu đã có dữ liệu mẫu, có thể chỉ chạy `php artisan db:seed --class=RolePermissionSeeder` để tránh trùng.
-4. Chạy `php artisan qntd:make-admin <tên_đăng_nhập>`, nhập mật khẩu theo lời nhắc trong Terminal. Không seed mật khẩu mặc định vào source.
-5. Đăng nhập bằng tài khoản quản trị, chọn cơ sở và tạo tài khoản cho nhân viên tại **Quản trị → Tài khoản**. Gán vai trò theo bảng Use Case v3.
-6. Bộ seed **chỉ bổ sung** quyền còn thiếu và không tự thu hồi quyền cũ đã gán. Nếu trước đó đã gán sai UC, cần rà soát ở trang Quản trị → Vai trò & quyền.
+```bat
+php artisan config:clear
+php artisan migrate --env=testing
+vendor\bin\phpunit
+```
 
-### Kiểm thử tích hợp an toàn
+Đã kiểm tra 14 test, 79 assertions với PHP 8.5.14 và MariaDB 11.8.10. Kiểm thử thanh toán dùng phản hồi HTTP giả lập. Bản build Vue đã tạo service worker. Kiểm tra trình duyệt với API giả lập bao gồm 5 màn hình và hàng đợi mất mạng. Cần thử lại cổng thật, máy in, chính sách lưu dữ liệu và tải nhiều thiết bị tại quán.
 
-- Tạo riêng database `quan_nhau_tu_do_test` và nhập cấu trúc `schema_mysql.sql` vào database test. Không nhập dữ liệu vận hành thật.
-- Đặt biến môi trường `DB_DATABASE=quan_nhau_tu_do_test` trong `backend/.env.testing` (hoặc cấu hình PHPUnit phù hợp).
-- Chạy `php artisan config:clear`, rồi `php artisan test --testsuite=Feature`.
-- Không chạy `RefreshDatabase`/`migrate:fresh` trên database thật. Các test mới có chốt an toàn, từ chối database không có hậu tố `_test`.
+Để đáp ứng NFR07, cấu hình tác vụ ngoài ứng dụng chạy hằng ngày. Dùng mariadb-dump hoặc mysqldump với --single-transaction --triggers và tài khoản sao lưu. Lưu bản sao ở nơi tách khỏi máy chủ, giới hạn quyền đọc, theo dõi lỗi và định kỳ khôi phục vào database thử. Không có lịch tự chạy trên máy của nhóm trong gói nguồn.

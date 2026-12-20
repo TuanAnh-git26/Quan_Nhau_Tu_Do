@@ -22,10 +22,17 @@ function localDateTime(date) {
   const pad = n => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
+const holdMinutes = Math.max(1, Number(import.meta.env.VITE_HOLD_MINUTES) || 120)
+function suggestEnd() {
+  const start = new Date(form.value.ThoiGianDen)
+  if (Number.isFinite(start.getTime())) {
+    form.value.ThoiGianKetThucDuKien = localDateTime(new Date(start.getTime() + holdMinutes * 60000))
+  }
+}
 function defaultForm() {
   const start = new Date(Date.now() + 60 * 60 * 1000)
   start.setMinutes(0, 0, 0)
-  const end = new Date(start.getTime() + 2 * 60 * 60 * 1000)
+  const end = new Date(start.getTime() + holdMinutes * 60000)
   return {
     HoTen: '', SDT: '', MaCS: selectedBranch.value, MaBan: [], MaNV: '',
     ThoiGianDen: localDateTime(start),
@@ -255,7 +262,7 @@ onMounted(loadInitial)
         <label>Số điện thoại<input v-model.trim="form.SDT" maxlength="20" placeholder="Số điện thoại liên hệ" /></label>
         <label>Cơ sở<select v-model="form.MaCS" required><option v-for="b in branches" :key="b.MaCS" :value="String(b.MaCS)">{{ b.TenCS }}</option></select></label>
         <label>Nhân viên phụ trách<select v-model="form.MaNV"><option value="">Chưa phân công</option><option v-for="e in employees" :key="e.MaNV" :value="String(e.MaNV)">{{ e.HoTen }}</option></select></label>
-        <label>Thời gian khách đến <span>*</span><input v-model="form.ThoiGianDen" type="datetime-local" required /></label>
+        <label>Thời gian khách đến <span>*</span><input v-model="form.ThoiGianDen" @change="suggestEnd" type="datetime-local" required /></label>
         <label>Thời gian kết thúc dự kiến <span>*</span><input v-model="form.ThoiGianKetThucDuKien" type="datetime-local" required /></label>
         <label>Số lượng khách <span>*</span><input v-model.number="form.SoNguoi" type="number" min="1" max="1000" required /></label>
         <label>Yêu cầu đặc biệt<input v-model.trim="form.YeuCauDacBiet" maxlength="2000" placeholder="Ví dụ: ghế trẻ em, ăn chay..." /></label>

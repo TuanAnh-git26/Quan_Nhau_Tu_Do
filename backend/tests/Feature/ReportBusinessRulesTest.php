@@ -13,7 +13,7 @@ use Tests\TestCase;
 /**
  * Kiểm thử hồi quy theo Báo cáo Nhóm 8 v3.
  * Tuyệt đối chỉ chạy trên cơ sở dữ liệu riêng có tên kết thúc bằng "_test".
- * Schema phải được nạp từ backend/database/schema_mysql.sql trước khi chạy.
+ * Chạy toàn bộ migration trên cơ sở dữ liệu thử trước khi chạy test.
  */
 class ReportBusinessRulesTest extends TestCase
 {
@@ -245,7 +245,7 @@ class ReportBusinessRulesTest extends TestCase
             $lots[] = DB::table('CT_PHIEU_NHAP')->insertGetId([
                 'MaPN' => $receipt, 'MaNL' => $ingredient,
                 'SoLuongNhap' => $quantity, 'SoLuongCon' => $quantity,
-                'DonGia' => 50000, 'HanSuDung' => '2027-12-31',
+                'DonGia' => 50000, 'HanSuDung' => '2099-12-31',
             ], 'MaCTPN');
         }
         $this->postJson('/api/inventory/issues', [
@@ -333,5 +333,156 @@ class ReportBusinessRulesTest extends TestCase
         $finance = $this->identity($branch, ['UC6.4'], 'Only UC6.4 ' . Str::random(8));
         $this->signIn($finance, $branch);
         $this->getJson('/api/hr/payrolls?MaCS=' . $branch)->assertOk();
+    }
+    public function test_po_approval_is_bound_to_director_session(): void
+    {
+        $branch = $this->branch();
+        $buyer = $this->identity($branch, ['UC4.7'], 'Mua hang');
+        $director = $this->identity($branch, ['UC4.7'], 'Ban giam doc');
+        $supplier = DB::table('NHA_CUNG_CAP')->insertGetId(['TenNCC'=>'NCC'], 'MaNCC');
+        $po = DB::table('DON_DAT_HANG')->insertGetId([
+            'MaNV'=>$buyer['employee'], 'MaCS'=>$branch, 'MaNCC'=>$supplier,
+            'TrangThai'=>'Cho duyet',
+        ], 'MaPO');
+        $url = "/api/inventory/purchase-orders/$po/approve";
+        $this->signIn($buyer, $branch);
+        $this->postJson($url, ['MaNVDuyet'=>$director['employee']])->assertForbidden();
+        $this->signIn($director, $branch);
+        $this->postJson($url, ['MaNVDuyet'=>$buyer['employee']])->assertOk();
+        $this->assertDatabaseHas('DON_DAT_HANG', ['MaPO'=>$po, 'MaNVDuyet'=>$director['employee']]);
+    }
+
+    public function test_kitchen_request_is_issued_once_by_stockroom(): void
+    {
+        $branch = $this->branch();
+        $cook = $this->identity($branch, ['UC3.3'], 'Bep');
+        $stock = $this->identity($branch, ['UC4.3'], 'Kho');
+        $supplier = DB::table('NHA_CUNG_CAP')->insertGetId(['TenNCC'=>'NCC'], 'MaNCC');
+        $ingredient = DB::table('NGUYEN_LIEU')->insertGetId(['TenNL'=>'Gạo','DonViTinh'=>'kg'], 'MaNL');
+        $receipt = DB::table('PHIEU_NHAP_KHO')->insertGetId([
+            'MaNV'=>$stock['employee'], 'MaNCC'=>$supplier, 'MaCS'=>$branch, 'TrangThai'=>'Da xac nhan',
+        ], 'MaPN');
+        $lot = DB::table('CT_PHIEU_NHAP')->insertGetId([
+            'MaPN'=>$receipt, 'MaNL'=>$ingredient, 'SoLuongNhap'=>5, 'SoLuongCon'=>5, 'DonGia'=>100,
+        ], 'MaCTPN');
+        $this->signIn($cook, $branch);
+        $id = $this->postJson('/api/bep-bar/issue-requests', [
+            'items'=>[['MaNL'=>$ingredient,'SoLuongXuat'=>2]],
+        ])->assertCreated()->json('MaPX');
+        $url = "/api/inventory/issues/$id/confirm";
+        $this->postJson($url)->assertForbidden();
+        $this->assertDatabaseHas('CT_PHIEU_NHAP', ['MaCTPN'=>$lot,'SoLuongCon'=>5]);
+        $this->signIn($stock, $branch);
+        $this->postJson($url)->assertCreated();
+        $this->postJson($url)->assertConflict();
+        $this->assertDatabaseHas('CT_PHIEU_NHAP', ['MaCTPN'=>$lot,'SoLuongCon'=>3]);
+        $this->assertDatabaseHas('PHIEU_XUAT_KHO', ['MaPX'=>$id,'MaNV'=>$cook['employee'],'MaNVDuyet'=>$stock['employee']]);
+    }
+
+    public function test_only_verified_gateway_result_closes_invoice(): void
+    {
+        $branch = $this->branch();
+        $cashier = $this->identity($branch, ['UC5.2','UC5.3','UC5.4'], 'Thu ngan');
+        $this->signIn($cashier, $branch);
+        $order = $this->order($this->table($branch), $cashier['employee']);
+        $this->orderLine($order);
+        $actor = ['MaNV'=>$cashier['employee']];
+        $id = $this->postJson('/api/cashier/invoices', $actor + ['MaOrders'=>[$order]])->assertOk()->json('MaHD');
+        $this->putJson("/api/cashier/invoices/$id/discount", $actor + [
+            'MaNVDuyet'=>$cashier['employee'],'MatKhauNVDuyet'=>$cashier['password'],'LyDo'=>'Thử','SoTienGiam'=>100,
+        ])->assertUnprocessable();
+        $payload = $actor + ['MaYeuCau'=>(string)Str::uuid(),'SoTien'=>10000,'HinhThuc'=>'QR'];
+        $url = "/api/cashier/invoices/$id/payments";
+        $payment = $this->postJson($url,$payload)->assertCreated()->json('ThanhToan.MaTT');
+        $confirm = "/api/cashier/payments/$payment/confirm";
+        config(['restaurant.gateway'=>null]);
+        $this->patchJson($confirm,['DaXacMinh'=>true,'TrangThaiGD'=>'Thanh cong'])->assertStatus(503);
+        config(['restaurant.gateway'=>'https://adapter.test/status','restaurant.token'=>'demo']);
+        $result = ['MaYeuCau'=>$payload['MaYeuCau'],'MaGiaoDichCong'=>(string)Str::uuid(),
+            'TienTe'=>'VND','TrangThaiGD'=>'Thanh cong','SoTien'=>10000];
+        \Illuminate\Support\Facades\Http::fake([
+            'adapter.test/*'=>\Illuminate\Support\Facades\Http::sequence()
+                ->push(['SoTien'=>100]+$result)->push($result),
+        ]);
+        $this->patchJson($confirm)->assertConflict();
+        $this->assertDatabaseHas('THANH_TOAN',['MaTT'=>$payment,'TrangThaiGD'=>'Cho doi soat']);
+        $this->patchJson($confirm)->assertOk();
+        $this->postJson($url,$payload)->assertCreated();
+        $this->assertDatabaseHas('HOA_DON',['MaHD'=>$id,'TrangThai'=>'Da thanh toan']);
+        $this->expectException(\Illuminate\Database\QueryException::class);
+        DB::table('HOA_DON')->where('MaHD',$id)->update(['TongTien'=>1]);
+    }
+    public function test_two_drafts_cannot_exceed_po(): void
+    {
+        $branch = $this->branch();
+        $identity = $this->identity($branch, ["UC4.2"], "Kho");
+        $this->signIn($identity, $branch);
+        $supplier = DB::table('NHA_CUNG_CAP')->insertGetId([
+            'TenNCC' => 'NCC kiểm thử ' . Str::random(7),
+            'TrangThai' => 'Dang hop tac',
+        ], 'MaNCC');
+        $ingredient = DB::table('NGUYEN_LIEU')->insertGetId([
+            'TenNL' => 'Nguyên liệu thử ' . Str::random(7),
+            'DonViTinh' => 'kg', 'TonToiThieu' => 0, 'TrangThai' => 'Dang su dung',
+        ], 'MaNL');
+        $header = ['MaNCC'=>$supplier, 'MaCS'=>$branch, 'MaNV'=>$identity['employee']];
+        $po = DB::table('DON_DAT_HANG')->insertGetId($header + ['TrangThai'=>'Da gui'], 'MaPO');
+        DB::table('CT_DON_DAT_HANG')->insert(['MaPO'=>$po, 'MaNL'=>$ingredient, 'SoLuong'=>10, 'DonGia'=>100]);
+        $body = $header + ['MaPO'=>$po, 'items'=>[['MaNL'=>$ingredient, 'SoLuongNhap'=>8, 'DonGia'=>100, 'DatChatLuong'=>true]]];
+        $ids = [];
+        for ($i=0; $i<2; $i++) {
+            $ids[] = $this->postJson('/api/inventory/receipts', $body)->assertCreated()->json('MaPN');
+        }
+        foreach ($ids as $id) {
+            $response = $this->postJson("/api/inventory/receipts/{$id}/confirm");
+            if ($id === $ids[0]) { $response->assertOk(); } else { $this->assertContains($response->status(), [200,409,422]); }
+        }
+        $stock = DB::table('CT_PHIEU_NHAP')->whereIn('MaPN',$ids)->sum('SoLuongCon');
+        $this->assertLessThanOrEqual(10, (float)$stock);
+    }
+
+    public function test_offline_order_replay_and_price_check(): void
+    {
+        $branch = $this->branch();
+        $staff = $this->identity($branch,['UC2.2']);
+        $this->signIn($staff,$branch);
+        $line = $this->orderLine($this->order($this->table($branch),$staff['employee']));
+        $dish = DB::table('CHI_TIET_ORDER')->where('MaCTOrder',$line)->value('MaMon');
+        DB::table('GIA_MON_CO_SO')->insert(['MaMon'=>$dish,'MaCS'=>$branch,'DonGia'=>10000]);
+        $table = $this->table($branch);
+        $body = ['MaYeuCau'=>(string)Str::uuid(),'MaNV'=>$staff['employee'],'MaBan'=>$table,
+            'items'=>[['MaMon'=>$dish,'SoLuong'=>2,'DonGia'=>9000]]];
+        $this->postJson('/api/orders/offline',$body)->assertConflict();
+        $this->assertDatabaseMissing('PHIEU_ORDER',['MaBan'=>$table]);
+        $body['items'][0]['DonGia'] = 10000;
+        $id = $this->postJson('/api/orders/offline',$body)->assertCreated()->json('MaOrder');
+        $this->postJson('/api/orders/offline',$body)->assertOk()->assertJsonPath('MaOrder',$id);
+        $this->assertSame(1, DB::table('CHI_TIET_ORDER')->where('MaOrder',$id)->count());
+        $this->assertDatabaseHas('PHIEU_ORDER',['MaOrder'=>$id,'TrangThai'=>'Da gui']);
+    }
+
+    public function test_payroll_requires_accountant_and_complete_shift(): void
+    {
+        $branch = $this->branch();
+        $hr = $this->identity($branch,['UC6.4'],'Nhan su');
+        $accountant = $this->identity($branch,['UC6.4'],'Ke toan');
+        $employee = $hr['employee'];
+        $month = now()->startOfMonth()->toDateString();
+        DB::table('HOP_DONG')->insert(['MaNV'=>$employee,'NgayBD'=>$month,'LoaiHD'=>'Test','LuongCoBan'=>100]);
+        $id = DB::table('BANG_LUONG')->insertGetId([
+            'MaNV'=>$employee,'KyLuong'=>$month,'LuongCoBan'=>100,'TrangThai'=>'Cho ke toan',
+        ],'MaBL');
+        $url = "/api/hr/payrolls/$id/approve";
+        $this->signIn($hr,$branch);
+        $this->postJson($url)->assertForbidden();
+        $this->signIn($accountant,$branch);
+        $this->postJson($url)->assertUnprocessable()->assertJsonValidationErrors('ChamCong');
+        $shift = DB::table('CA_LAM')->insertGetId(['TenCa'=>'Sáng','MaCS'=>$branch,'GioVao'=>'08:00','GioRa'=>'12:00'],'MaCa');
+        $record = DB::table('CHAM_CONG')->insertGetId(['MaNV'=>$employee,'MaCS'=>$branch,'MaCa'=>$shift,'Ngay'=>$month],'MaCC');
+        $this->postJson($url)->assertUnprocessable()->assertJsonValidationErrors('ChamCong');
+        DB::table('CHAM_CONG')->where('MaCC',$record)->update(['GioVao'=>"$month 08:00", 'GioRa'=>"$month 12:00"]);
+        $this->postJson($url)->assertOk();
+        $this->assertDatabaseHas('BANG_LUONG',['MaBL'=>$id,'TrangThai'=>'Da chot']);
+        $this->assertDatabaseHas('NHAT_KY',['MaTK'=>$accountant['account'],'HanhDong'=>'Chot bang luong']);
     }
 }

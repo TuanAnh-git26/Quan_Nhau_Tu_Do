@@ -1,10 +1,11 @@
 <script setup>
+const props = defineProps({user: { type: Object, required: true }})
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import api from '../services/api'
 
 const branches = ref([])
 const selectedBranch = ref('')
-const department = ref('Bep')
+const department = ref(props.user.TenVaiTro === 'Bar' ? 'Bar' : 'Bep')
 const items = ref([])
 const notifications = ref([])
 const search = ref('')
@@ -18,7 +19,24 @@ const savingIds = ref([])
 const error = ref('')
 const success = ref('')
 const lastUpdated = ref(null)
-let refreshTimer = null
+import { useLive } from '../services/live'
+const connected = useLive(() => loadItems(true))
+const ingredients = ref([])
+const ingredient = ref('')
+const amount = ref(1)
+const requesting = ref(false)
+function printTickets() { window.print() }
+async function submitRequest() {
+  requesting.value = true
+  try {
+    const { data } = await api.post('/bep-bar/issue-requests', {
+      items: [{ MaNL: Number(ingredient.value), SoLuongXuat: amount.value }]
+    })
+    success.value = 'Đã gửi đề nghị #' + data.MaPX + ' tới Kho.'
+    ingredient.value = ''
+  } catch (e) { error.value = readError(e, 'Không gửi được đề nghị.') }
+  finally { requesting.value = false }
+}
 let inFlight = false
 
 const filteredItems = computed(() => {
@@ -87,7 +105,6 @@ async function loadItems(silent = false) {
     lastUpdated.value = new Date()
     if (error.value && silent) error.value = ''
   } catch (e) {
-    if ([401, 419].includes(e?.response?.status)) stopPolling()
     if (!silent || !items.value.length) error.value = readError(e, 'Không thể tải danh sách món của Bếp/Bar.')
   } finally {
     inFlight = false
@@ -162,34 +179,29 @@ async function updateItem(item) {
   }
 }
 
-function startPolling() {
-  stopPolling()
-  refreshTimer = window.setInterval(() => {
-    if (!document.hidden) void loadItems(true)
-  }, 5000)
-}
-function stopPolling() {
-  if (refreshTimer) window.clearInterval(refreshTimer)
-  refreshTimer = null
-}
-function onVisibility() {
-  if (!document.hidden) void loadItems(true)
-}
-
 onMounted(async () => {
   await loadInitial()
-  startPolling()
-  document.addEventListener('visibilitychange', onVisibility)
-})
-onUnmounted(() => {
-  stopPolling()
-  document.removeEventListener('visibilitychange', onVisibility)
+  if (['Bep','Bar'].includes(props.user.TenVaiTro) && props.user.Quyen.includes('UC3.3')) {
+    try { ingredients.value = (await api.get('/bep-bar/issue-request-options')).data }
+    catch (e) { error.value = readError(e,'Không tải được nguyên liệu.') }
+  }
 })
 </script>
 
 <template>
   <div class="ui-view ui-view--bep-bar">
   <section class="kitchen-page">
+    <div class="flex flex-wrap items-center gap-3 print:hidden">
+      <button class="secondary-btn" @click="printTickets">In phiếu đang hiển thị</button>
+      <form v-if="ingredients.length" class="flex flex-wrap items-center gap-2" @submit.prevent="submitRequest">
+        <select required v-model="ingredient" aria-label="Nguyên liệu">
+          <option value="">Chọn nguyên liệu</option>
+          <option v-for="x in ingredients" :key="x.MaNL" :value="x.MaNL">{{ x.TenNL }} ({{ x.DonViTinh }})</option>
+        </select>
+        <input type="number" required min="0.001" step="0.001" aria-label="Số lượng" v-model.number="amount" />
+        <button class="primary-btn" :disabled="requesting">Đề nghị xuất kho</button>
+      </form>
+    </div>
     <div class="kitchen-heading">
       <div>
         <div class="kitchen-eyebrow">PHÂN HỆ 3 · VẬN HÀNH CHẾ BIẾN</div>
@@ -213,12 +225,12 @@ onUnmounted(() => {
     </div>
 
     <div class="department-switch" role="tablist" aria-label="Chọn bộ phận chế biến">
-      <button :class="{ active: department === 'Bep' }" @click="changeDepartment('Bep')">
+      <button v-if="props.user.TenVaiTro !== 'Bar'" :class="{ active: department === 'Bep' }" @click="changeDepartment('Bep')">
         <span class="department-icon">♨</span>
         Bếp
         <span class="department-count">{{ pendingCount + cookingCount }}</span>
       </button>
-      <button :class="{ active: department === 'Bar' }" @click="changeDepartment('Bar')">
+      <button v-if="props.user.TenVaiTro !== 'Bep'" :class="{ active: department === 'Bar' }" @click="changeDepartment('Bar')">
         <span class="department-icon">◈</span>
         Bar
         <span class="department-count">{{ pendingCount + cookingCount }}</span>
@@ -240,7 +252,7 @@ onUnmounted(() => {
       </div>
       <div class="kitchen-stat kitchen-refresh-stat">
         <span class="live-dot"></span>
-        <div><strong>Tự làm mới</strong><small>5 giây / lần</small></div>
+        <div><strong>Tự làm mới</strong><small>{{ connected ? 'WebSocket' : 'Dự phòng 5 giây' }}</small></div>
       </div>
     </div>
 

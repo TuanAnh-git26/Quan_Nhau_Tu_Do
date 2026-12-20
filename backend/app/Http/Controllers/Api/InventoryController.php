@@ -567,7 +567,8 @@ class InventoryController extends Controller
                 throw ValidationException::withMessages(['TrangThai' => 'Chỉ PO đang chờ duyệt mới được phê duyệt.']);
             }
 
-            $this->ensureEmployee((int) $data['MaNVDuyet']);
+            abort_if((int)$data['MaNVDuyet'] === (int)$order->MaNV, 403, 'Người lập không được tự duyệt PO.');
+            $this->ensureEmployee((int) $data['MaNVDuyet'], (int)$order->MaCS);
             DB::table('DON_DAT_HANG')->where('MaPO', $id)->update([
                 'TrangThai' => 'Da duyet',
                 'MaNVDuyet' => $data['MaNVDuyet'],
@@ -593,7 +594,8 @@ class InventoryController extends Controller
                 throw ValidationException::withMessages(['TrangThai' => 'Chỉ PO đang chờ duyệt mới được từ chối.']);
             }
 
-            $this->ensureEmployee((int) $data['MaNVDuyet']);
+            abort_if((int)$data['MaNVDuyet'] === (int)$order->MaNV, 403, 'Người lập không được tự duyệt PO.');
+            $this->ensureEmployee((int) $data['MaNVDuyet'], (int)$order->MaCS);
             DB::table('DON_DAT_HANG')->where('MaPO', $id)->update([
                 'TrangThai' => 'Tu choi',
                 'MaNVDuyet' => $data['MaNVDuyet'],
@@ -659,10 +661,11 @@ class InventoryController extends Controller
             'MaNCC' => ['required', 'integer', 'exists:NHA_CUNG_CAP,MaNCC'],
             'MaCS' => ['required', 'integer', 'exists:CO_SO,MaCS'],
             'MaNV' => ['required', 'integer', 'exists:NHAN_VIEN,MaNV'],
+            'LyDoKhongPO' => ['required_without:MaPO', 'nullable', 'string', 'max:255'],
             'ChungTuNguon' => ['nullable', 'string', 'max:255'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.MaNL' => ['required', 'integer', 'distinct', 'exists:NGUYEN_LIEU,MaNL'],
-            'items.*.SoLuongNhap' => ['required', 'numeric', 'gt:0'],
+            'items.*.SoLuongNhap' => ['required', 'numeric', 'decimal:0,3', 'gt:0'],
             'items.*.DonGia' => ['required', 'numeric', 'min:0'],
             'items.*.HanSuDung' => ['nullable', 'date', 'after_or_equal:today'],
             'items.*.DatChatLuong' => ['required', 'boolean'],
@@ -777,6 +780,7 @@ class InventoryController extends Controller
                 'MaNCC' => $data['MaNCC'],
                 'MaNV' => $data['MaNV'],
                 'MaCS' => $data['MaCS'],
+                'LyDoKhongPO' => $po ? null : $data['LyDoKhongPO'],
                 'ChungTuNguon' => $data['ChungTuNguon'] ?? null,
             ], 'MaPN');
 
@@ -817,6 +821,33 @@ class InventoryController extends Controller
                 throw ValidationException::withMessages(['items' => 'Phiếu nhập chưa có nguyên liệu.']);
             }
 
+            $employee = (int) request()->user()->MaNV;
+            $this->ensureEmployee($employee, $receipt->MaCS);
+            if (!$receipt->MaPO && (!trim((string)$receipt->ChungTuNguon) || !trim((string)$receipt->LyDoKhongPO))) {
+                throw ValidationException::withMessages(['ChungTuNguon' => 'Thiếu chứng từ hoặc lý do nhập không PO.']);
+            }
+            // Locking reads see the latest committed quantities even under REPEATABLE READ.
+            if ($receipt->MaPO) {
+                $po = DB::table('DON_DAT_HANG')->where('MaPO', $receipt->MaPO)
+                    ->where('MaCS', $receipt->MaCS)->where('MaNCC', $receipt->MaNCC)
+                    ->lockForUpdate()->first();
+                if (!$po || !in_array($po->TrangThai, ['Da gui','Da nhan mot phan'], true)) {
+                    throw ValidationException::withMessages(['MaPO' => 'PO không còn nhận hàng.']);
+                }
+                $limits = DB::table('CT_DON_DAT_HANG')->where('MaPO', $po->MaPO)
+                    ->orderBy('MaNL')->lockForUpdate()->pluck('SoLuong', 'MaNL');
+                $received = DB::table('PHIEU_NHAP_KHO as pn')
+                    ->join('CT_PHIEU_NHAP as ct', 'ct.MaPN', '=', 'pn.MaPN')
+                    ->where('pn.MaPO', $po->MaPO)->where('pn.TrangThai', 'Da xac nhan')
+                    ->lockForUpdate()->get(['ct.MaNL','ct.SoLuongNhap'])->groupBy('MaNL');
+                foreach ($items->groupBy('MaNL') as $key => $lots) {
+                    $available = ($limits[$key] ?? 0) - ($received->get($key)?->sum('SoLuongNhap') ?? 0);
+                    if (round($lots->sum('SoLuongNhap') - $available, 3) > 0) {
+                        throw ValidationException::withMessages(['MaPO' => "Nguyên liệu #$key vượt PO. Còn nhận được $available. Hãy lập lại phiếu."]);
+                    }
+                }
+            }
+
             foreach ($items as $item) {
                 if ($item->HanSuDung && $item->HanSuDung < now()->toDateString()) {
                     throw ValidationException::withMessages(['HanSuDung' => 'Có lô hàng đã quá hạn, không thể xác nhận nhập kho.']);
@@ -826,7 +857,7 @@ class InventoryController extends Controller
                 ]);
             }
 
-            DB::table('PHIEU_NHAP_KHO')->where('MaPN', $id)->update(['TrangThai' => 'Da xac nhan']);
+            DB::table('PHIEU_NHAP_KHO')->where('MaPN', $id)->update(['TrangThai' => 'Da xac nhan', 'MaNVXacNhan' => $employee]);
 
             if ($receipt->MaPO) {
                 $poLines = DB::table('CT_DON_DAT_HANG')->where('MaPO', $receipt->MaPO)->get();
@@ -882,7 +913,7 @@ class InventoryController extends Controller
 
         if ($request->filled('MaCS')) $query->where('px.MaCS', $request->input('MaCS'));
 
-        $issues = $query->limit(100)->get();
+        $issues = $query->reorder()->orderByRaw("px.TrangThai = 'Cho xac nhan' DESC")->orderByDesc('px.MaPX')->limit(100)->get();
         foreach ($issues as $issue) {
             $issue->items = DB::table('CT_PHIEU_XUAT as cx')
                 ->join('CT_PHIEU_NHAP as cn', 'cn.MaCTPN', '=', 'cx.MaCTPN')
@@ -897,7 +928,52 @@ class InventoryController extends Controller
         return response()->json($issues);
     }
 
+    public function issueOptions()
+    {
+        return DB::table('NGUYEN_LIEU')->where('TrangThai', 'Dang su dung')
+            ->orderBy('TenNL')->get(['MaNL','TenNL','DonViTinh']);
+    }
+
+    public function requestIssue(Request $request)
+    {
+        $user = $request->user();
+        abort_unless(in_array($user->TenVaiTro, ['Bep','Bar'], true), 403);
+        $data = $request->validate([
+            'items' => ['required','array','min:1','max:100'],
+            'items.*' => ['array:MaNL,SoLuongXuat'],
+            'items.*.MaNL' => ['required','integer','distinct',Rule::exists('NGUYEN_LIEU','MaNL')->where('TrangThai','Dang su dung')],
+            'items.*.SoLuongXuat' => ['required','numeric','decimal:0,3','gt:0'],
+        ]);
+        return DB::transaction(function () use ($user, $data) {
+            $id = DB::table('PHIEU_XUAT_KHO')->insertGetId([
+                'MaNV'=>$user->MaNV, 'MaCS'=>$user->MaCS, 'BoPhanNhan'=>$user->TenVaiTro,
+                'NgayXuat'=>now(), 'TrangThai'=>'Cho xac nhan',
+                'DeNghi'=>json_encode($data['items'], JSON_THROW_ON_ERROR),
+            ], 'MaPX');
+            $this->logAction('De nghi xuat', 'PHIEU_XUAT_KHO', "Phiếu #$id chờ Kho xác nhận.");
+            return response()->json(['MaPX'=>$id], 201);
+        });
+    }
+
+    public function confirmIssue(Request $request, int $id)
+    {
+        return DB::transaction(function () use ($request, $id) {
+            $issue = DB::table('PHIEU_XUAT_KHO')->where('MaPX', $id)->lockForUpdate()->first();
+            abort_unless($issue && $issue->TrangThai === 'Cho xac nhan' && $issue->DeNghi, 409, 'Phiếu không còn chờ xác nhận.');
+            $request->merge([
+                'MaCS'=>$issue->MaCS, 'MaNV'=>$request->user()->MaNV,
+                'BoPhanNhan'=>$issue->BoPhanNhan, 'items'=>json_decode($issue->DeNghi, true, 512, JSON_THROW_ON_ERROR),
+            ]);
+            return $this->issueStock($request, $id);
+        }, 3);
+    }
+
     public function storeIssue(Request $request)
+    {
+        return $this->issueStock($request, null);
+    }
+
+    private function issueStock(Request $request, ?int $existing)
     {
         $data = $request->validate([
             'MaCS' => ['required', 'integer', 'exists:CO_SO,MaCS'],
@@ -911,8 +987,8 @@ class InventoryController extends Controller
         $this->ensureActiveBranch((int) $data['MaCS']);
         $this->ensureEmployee((int) $data['MaNV'], (int) $data['MaCS']);
 
-        $id = DB::transaction(function () use ($data) {
-            $issueId = DB::table('PHIEU_XUAT_KHO')->insertGetId([
+        $id = DB::transaction(function () use ($data, $existing) {
+            $issueId = $existing ?? DB::table('PHIEU_XUAT_KHO')->insertGetId([
                 'NgayXuat' => now(),
                 'BoPhanNhan' => $data['BoPhanNhan'],
                 'TrangThai' => 'Cho xac nhan',
@@ -973,7 +1049,7 @@ class InventoryController extends Controller
             }
 
             DB::table('PHIEU_XUAT_KHO')->where('MaPX', $issueId)->update([
-                'TrangThai' => 'Da xuat',
+                'TrangThai' => 'Da xuat', 'NgayXuat' => now(),
                 'MaNVDuyet' => $data['MaNV'],
             ]);
 

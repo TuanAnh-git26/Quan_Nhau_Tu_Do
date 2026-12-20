@@ -1,6 +1,7 @@
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { selectOwner, pending, syncError, sync, discard } from './services/outbox'
+import { watch, computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   LayoutDashboard, Utensils, ListTree, Grid2X2, CalendarDays,
   ClipboardList, ChefHat, MessageSquareWarning, Boxes, Receipt,
@@ -44,6 +45,7 @@ function storeProfile(data) {
 
 // Có hồ sơ đã lưu thì vào thẳng giao diện, phiên được xác thực ngầm sau đó.
 const user = ref(readStoredProfile())
+watch(user, selectOwner, { immediate: true })
 const loginBusy = ref(false)
 const logoutBusy = ref(false)
 const loginError = ref('')
@@ -424,6 +426,15 @@ onUnmounted(() => {
       </header>
 
       <main id="main-content" class="main-content" tabindex="-1">
+        <aside v-if="pending.length" class="rounded-lg bg-amber-50 p-4 text-amber-950">
+          <strong>Chờ đồng bộ ({{ pending.length }})</strong>
+          <p>Chưa xác nhận thành công. Không nhập lại cùng yêu cầu.</p>
+          <p v-for="item in pending" :key="item.key">{{ item.label }}
+            <button class="underline" @click="discard(item.key)">Bỏ bản cục bộ</button>
+          </p>
+          <p>{{ syncError }}</p>
+          <button class="primary-btn" @click="sync">Đồng bộ lại</button>
+        </aside>
         <DashboardView
           v-if="currentPage === 'dashboard'"
           :user="user"
@@ -447,11 +458,11 @@ onUnmounted(() => {
           v-else-if="currentPage === 'reservations'"
         />
 
-        <OrdersView
+        <OrdersView :user="user"
           v-else-if="currentPage === 'orders'"
         />
 
-        <BepBarView
+        <BepBarView :user="user"
           v-else-if="currentPage === 'bep-bar'"
         />
 
@@ -460,15 +471,15 @@ onUnmounted(() => {
           :user="user"
         />
 
-        <InventoryView
+        <InventoryView :user="user"
           v-else-if="currentPage === 'inventory'"
         />
 
-        <CashierView
+        <CashierView :user="user"
           v-else-if="currentPage === 'cashier'"
         />
 
-        <HumanResourcesView
+        <HumanResourcesView :user="user"
           v-else-if="currentPage === 'hr'"
         />
 

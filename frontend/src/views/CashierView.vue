@@ -53,6 +53,9 @@
               <p class="text-sm text-slate-500">Chỉ hiển thị order đã gửi Bếp/Bar hoặc đang thanh toán.</p>
             </div>
             <div class="flex gap-2">
+              <input type="date" v-model="fromDay" aria-label="Từ ngày" @change="loadOrders(1)">
+              <input type="date" v-model="toDay" aria-label="Đến ngày" @change="loadOrders(1)">
+              <select v-model="state" @change="loadOrders(1)"><option value="">Mọi trạng thái</option><option value="Da gui">Đã gửi</option><option value="Dang thanh toan">Đang thanh toán</option></select>
               <input v-model="orderSearch" @keyup.enter="loadOrders(1)" placeholder="Tìm bàn / mã order" class="w-48 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
               <button type="button" @click="loadOrders(1)" class="rounded-lg bg-slate-800 px-3 py-2 text-sm font-semibold text-white">Tìm</button>
             </div>
@@ -162,6 +165,8 @@
               </div>
               <div class="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
                 <label class="text-xs font-semibold text-slate-600">Giảm giá thủ công (VNĐ)<input v-model.number="manualDiscount" type="number" min="0" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
+                <input type="text" placeholder="Lý do giảm giá" v-model.trim="reason" maxlength="255"/>
+                <input type="password" autocomplete="off" placeholder="Mật khẩu Giám sát" v-model="approvalPassword"/>
                 <label class="text-xs font-semibold text-slate-600">Giám sát phê duyệt<select v-model="MaNVDuyet" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"><option value="">Chọn người duyệt</option><option v-for="employee in employees" :key="employee.MaNV" :value="String(employee.MaNV)">{{ employee.HoTen }} · #{{ employee.MaNV }}</option></select></label>
                 <div class="flex items-end"><button type="button" :disabled="busy" @click="saveManualDiscount" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Lưu giảm giá</button></div>
               </div>
@@ -170,7 +175,7 @@
                 <label class="text-xs font-semibold text-slate-600">Số tiền thu (VNĐ)<input v-model.number="paymentAmount" type="number" min="1" :max="selectedInvoice.ConCoTheTaoGiaoDich" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
                 <div class="flex items-end"><button type="button" :disabled="busy || !paymentAmount || paymentAmount <= 0 || paymentAmount > selectedInvoice.ConCoTheTaoGiaoDich" @click="createPayment" class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Ghi nhận thu</button></div>
               </div>
-              <p class="text-xs text-slate-500">Tiền mặt được ghi nhận thành công ngay. Thẻ/QR chỉ chuyển thành công sau khi nhân viên xác minh giao dịch thực tế.</p>
+              <p class="text-xs text-slate-500">Tiền mặt được ghi nhận khi máy chủ phản hồi. Thẻ/QR cần kết quả xác minh từ cổng thanh toán.</p>
               <div class="flex flex-wrap gap-2"><button type="button" @click="splitOpen = !splitOpen" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50">{{ splitOpen ? 'Đóng tách hóa đơn' : 'Tách hóa đơn' }}</button></div>
               <div v-if="splitOpen" class="rounded-xl border border-slate-200 p-3">
                 <p class="mb-2 text-sm font-semibold">Nhập số lượng chuyển sang hóa đơn mới</p>
@@ -183,7 +188,7 @@
               <h3 class="mb-2 font-semibold">Lịch sử giao dịch</h3>
               <div v-for="payment in selectedInvoice.ThanhToan" :key="payment.MaTT" class="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 text-sm">
                 <div><p class="font-semibold">{{ payment.HinhThuc }} · {{ money(payment.SoTien) }}</p><p class="text-xs text-slate-500">{{ dateTime(payment.ThoiGian) }} · {{ payment.MaGiaoDichCong || payment.MaYeuCau }}</p></div>
-                <div class="flex items-center gap-2"><span class="rounded-full px-2 py-1 text-xs font-semibold" :class="payment.TrangThaiGD === 'Thanh cong' ? 'bg-emerald-100 text-emerald-800' : payment.TrangThaiGD === 'Cho doi soat' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'">{{ statusText(payment.TrangThaiGD) }}</span><button v-if="payment.TrangThaiGD === 'Cho doi soat'" type="button" :disabled="busy" @click="confirmPayment(payment.MaTT)" class="rounded-lg border border-emerald-300 px-2 py-1 text-xs font-semibold text-emerald-700">Đã xác minh thành công</button></div>
+                <div class="flex items-center gap-2"><span class="rounded-full px-2 py-1 text-xs font-semibold" :class="payment.TrangThaiGD === 'Thanh cong' ? 'bg-emerald-100 text-emerald-800' : payment.TrangThaiGD === 'Cho doi soat' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'">{{ statusText(payment.TrangThaiGD) }}</span><button v-if="payment.TrangThaiGD === 'Cho doi soat'" type="button" :disabled="busy" @click="confirmPayment(payment.MaTT)" class="rounded-lg border border-emerald-300 px-2 py-1 text-xs font-semibold text-emerald-700">Tra cứu tại cổng</button></div>
               </div>
             </div>
           </template>
@@ -230,6 +235,7 @@
 </template>
 
 <script setup>
+const props = defineProps({user: { type: Object, required: true }})
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
 import '../styles/qntd-modules.css'
@@ -244,7 +250,7 @@ const branches = ref([])
 const employees = ref([])
 const shifts = ref([])
 const MaCS = ref('')
-const MaNV = ref('')
+const MaNV = ref(String(props.user.MaNV || ''))
 const MaCa = ref('')
 const error = ref('')
 const notice = ref('')
@@ -255,7 +261,17 @@ const invoices = ref({ data: [], current_page: 1, last_page: 1, total: 0 })
 const reports = ref({ data: [], current_page: 1, last_page: 1, total: 0 })
 const selectedOrder = ref(null)
 const selectedInvoice = ref(null)
+import { submit, pending } from '../services/outbox'
+import { onUnmounted } from 'vue'
 const orderSearch = ref('')
+const fromDay = ref(''), toDay = ref(''), state = ref('')
+const approvalPassword = ref(''), reason = ref('')
+function refreshPaid() {
+  if (selectedInvoice.value) void selectInvoice(selectedInvoice.value.MaHD)
+  void loadInvoices(1)
+}
+onMounted(() => window.addEventListener('synced', refreshPaid))
+onUnmounted(() => window.removeEventListener('synced', refreshPaid))
 const invoiceSearch = ref('')
 const invoiceStatus = ref('')
 const promotions = ref([])
@@ -338,7 +354,7 @@ async function loadOrders(page = 1) {
   if (!canLoad.value) return
   loadingOrders.value = true
   try {
-    const { data } = await api.get('/cashier/orders', { params: { MaCS: MaCS.value, q: orderSearch.value || undefined, page, per_page: 10 } })
+    const { data } = await api.get('/cashier/orders', { params: { MaCS: MaCS.value, TuNgay: fromDay.value || undefined, DenNgay: toDay.value || undefined, TrangThai: state.value || undefined, q: orderSearch.value || undefined, page, per_page: 10 } })
     orders.value = data
   } catch (err) { error.value = messageFromException(err) }
   finally { loadingOrders.value = false }
@@ -394,18 +410,22 @@ async function saveManualDiscount() {
   if (!selectedInvoice.value || !MaNV.value) return
   busy.value = true; clearMessages()
   try {
-    const { data } = await api.put(`/cashier/invoices/${selectedInvoice.value.MaHD}/discount`, { SoTienGiam: Number(manualDiscount.value || 0), MaNV: Number(MaNV.value), MaNVDuyet: MaNVDuyet.value ? Number(MaNVDuyet.value) : null })
+    const { data } = await api.put(`/cashier/invoices/${selectedInvoice.value.MaHD}/discount`, { LyDo: reason.value, MatKhauNVDuyet: approvalPassword.value, SoTienGiam: Number(manualDiscount.value || 0), MaNV: Number(MaNV.value), MaNVDuyet: MaNVDuyet.value ? Number(MaNVDuyet.value) : null })
     selectedInvoice.value = data; notice.value = 'Đã cập nhật giảm giá.'; await loadInvoices(invoices.value.current_page || 1)
   } catch (err) { error.value = messageFromException(err) }
-  finally { busy.value = false }
+  finally { approvalPassword.value = ''; busy.value = false }
 }
 async function createPayment() {
   if (!selectedInvoice.value || !MaNV.value) return
   busy.value = true; clearMessages()
   try {
     // MaYeuCau giúp chống tạo trùng giao dịch khi bấm đúp hoặc mạng chậm gửi lại.
+    const label = 'Hóa đơn #' + selectedInvoice.value.MaHD + ' · '
+    if (pending.value.some(x => x.label.startsWith(label))) { error.value = 'Còn yêu cầu chờ đồng bộ.'; return }
     const requestKey = `pay-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-    const { data } = await api.post(`/cashier/invoices/${selectedInvoice.value.MaHD}/payments`, { HinhThuc: paymentMethod.value, SoTien: Number(paymentAmount.value), MaNV: Number(MaNV.value), MaYeuCau: requestKey })
+    const result = await submit(`/cashier/invoices/${selectedInvoice.value.MaHD}/payments`, { HinhThuc: paymentMethod.value, SoTien: Number(paymentAmount.value), MaNV: Number(MaNV.value), MaYeuCau: requestKey }, label + paymentAmount.value + ' VND')
+    if (!result) { notice.value = 'Chờ đồng bộ. Chưa xác nhận thanh toán.'; return }
+    const { data } = result
     selectedInvoice.value = data.HoaDon
     notice.value = data.message
     paymentAmount.value = Number(selectedInvoice.value.ConCoTheTaoGiaoDich || 0)
@@ -414,10 +434,10 @@ async function createPayment() {
   finally { busy.value = false }
 }
 async function confirmPayment(paymentId) {
-  if (!MaNV.value || !window.confirm('Bạn đã kiểm tra giao dịch thành công trên thiết bị/cổng thanh toán?')) return
+  if (!MaNV.value) return
   busy.value = true; clearMessages()
   try {
-    const { data } = await api.patch(`/cashier/payments/${paymentId}/confirm`, { TrangThaiGD: 'Thanh cong', DaXacMinh: true, MaNV: Number(MaNV.value) })
+    const { data } = await api.patch(`/cashier/payments/${paymentId}/confirm`)
     selectedInvoice.value = data.HoaDon; notice.value = data.message
     await Promise.all([loadInvoices(invoices.value.current_page || 1), loadOrders(1)])
   } catch (err) { error.value = messageFromException(err) }

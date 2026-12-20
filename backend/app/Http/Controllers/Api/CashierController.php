@@ -6,17 +6,8 @@ use App\Http\Controllers\Controller;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
-/**
- * Phân hệ Thu ngân – Hóa đơn – Thanh toán (Đợt 5).
- *
- * Lưu ý:
- * - Dùng đúng các bảng hiện có, không tạo migration và không thay đổi schema.
- * - Thẻ/QR được ghi nhận "Cho doi soat" cho tới khi người dùng xác minh giao dịch.
- * - Đây là bản tích hợp nghiệp vụ demo; chưa kết nối cổng thanh toán thật.
- */
 class CashierController extends Controller
 {
     private const ORDER_READY_STATUSES = ['Da gui', 'Dang thanh toan'];
@@ -50,6 +41,8 @@ class CashierController extends Controller
     {
         $data = $request->validate([
             'MaCS' => ['required', 'integer', 'exists:CO_SO,MaCS'],
+            'TuNgay' => ['nullable','date_format:Y-m-d'],
+            'DenNgay' => ['nullable','date_format:Y-m-d'],
             'q' => ['nullable', 'string', 'max:100'],
             'TrangThai' => ['nullable', 'string', 'max:30'],
             'page' => ['nullable', 'integer', 'min:1'],
@@ -72,6 +65,8 @@ class CashierController extends Controller
             ->groupBy('po.MaOrder', 'po.MaBan', 'po.MaNV', 'po.ThoiGianTao', 'po.TrangThai', 'b.SoBan', 'kv.TenKV', 'nv.HoTen')
             ->orderByDesc('po.ThoiGianTao');
 
+        if (!empty($data['TuNgay'])) $query->whereDate('po.ThoiGianTao', '>=', $data['TuNgay']);
+        if (!empty($data['DenNgay'])) $query->whereDate('po.ThoiGianTao', '<=', $data['DenNgay']);
         if (!empty($data['TrangThai'])) {
             $query->where('po.TrangThai', $data['TrangThai']);
         }
@@ -475,6 +470,8 @@ class CashierController extends Controller
     public function setManualDiscount(Request $request, int $id)
     {
         $data = $request->validate([
+            'LyDo' => ['required','string','max:255'],
+            'MatKhauNVDuyet' => ['nullable','string','max:255'],
             'SoTienGiam' => ['required', 'numeric', 'min:0'],
             'MaNVDuyet' => ['nullable', 'integer', 'exists:NHAN_VIEN,MaNV'],
             'MaNV' => ['required', 'integer', 'exists:NHAN_VIEN,MaNV'],
@@ -489,11 +486,20 @@ class CashierController extends Controller
 
             $managerId = $data['MaNVDuyet'] ?? null;
             $manual = (float) $data['SoTienGiam'];
-            if ($manual > 0) {
-                if (!$managerId) {
-                    throw ValidationException::withMessages(['MaNVDuyet' => 'Giảm giá thủ công cần Giám sát/Trưởng ca phê duyệt.']);
+            $priorManual = $invoice->GiamGia - DB::table('AP_DUNG_KM')->where('MaHD', $id)->sum('SoTienGiam');
+            if ($manual > 0 || $priorManual > 0) {
+                $manager = DB::table('TAI_KHOAN as tk')
+                    ->join('VAI_TRO as vt','tk.MaVaiTro','=','vt.MaVaiTro')
+                    ->where('tk.MaNV', $managerId)->where('tk.TrangThai','Hoat dong')
+                    ->where('vt.TenVaiTro','Giam sat')->first(['tk.MatKhauHash']);
+                if (!$manager || !$managerId || !\Illuminate\Support\Facades\Hash::check(
+                    $data['MatKhauNVDuyet'] ?? '', $manager->MatKhauHash
+                )) {
+                    throw ValidationException::withMessages(['MaNVDuyet'=>'Cần Giám sát xác nhận giảm giá.']);
                 }
                 $this->assertEmployeeForBranch((int) $managerId, $branchId);
+            } else {
+                $managerId = null;
             }
 
             $total = (float) DB::table('CT_HOA_DON')->where('MaHD', $id)->sum('ThanhTien');
@@ -509,7 +515,7 @@ class CashierController extends Controller
             ]);
             $this->finalizeInvoiceIfPaid($id);
 
-            $this->writeLog('Giam gia thu cong', 'HOA_DON', "Cập nhật giảm giá thủ công hóa đơn #{$id}: {$manual}; người duyệt: " . ($managerId ?: 'không có'));
+            $this->writeLog('Giam gia thu cong', 'HOA_DON', "Cập nhật giảm giá thủ công hóa đơn #{$id}: {$manual}; lý do: {$data['LyDo']}; người duyệt: " . ($managerId ?: 'không có'));
         });
 
         return $this->showInvoice($id);
@@ -521,31 +527,32 @@ class CashierController extends Controller
         $data = $request->validate([
             'HinhThuc' => ['required', 'string', 'in:Tien mat,The,Chuyen khoan/QR,QR,Chuyen khoan'],
             // 'Chuyen khoan/QR' (giá trị cũ của giao diện) được quy về 'Chuyen khoan' để thỏa CHECK của THANH_TOAN.HinhThuc.
-            'SoTien' => ['required', 'numeric', 'gt:0'],
+            'SoTien' => ['required', 'numeric','decimal:0,2', 'gt:0'],
             'MaNV' => ['required', 'integer', 'exists:NHAN_VIEN,MaNV'],
-            'MaYeuCau' => ['nullable', 'string', 'max:80'],
-            'MaGiaoDichCong' => ['nullable', 'string', 'max:120'],
+            'MaYeuCau' => ['required', 'string', 'max:80'],
+
         ]);
 
         $paymentId = DB::transaction(function () use ($id, $data) {
             $invoice = DB::table('HOA_DON')->where('MaHD', $id)->lockForUpdate()->first();
             abort_unless($invoice, 404, 'Không tìm thấy hóa đơn.');
-            $this->assertInvoiceOpen($invoice);
+
 
             $branchId = $this->invoiceBranchId($id);
             $this->assertEmployeeForBranch((int) $data['MaNV'], $branchId);
 
-            // MaYeuCau là trường tùy chọn: khi giao diện không gửi thì key không có trong $data.
-            $requestCode = ($data['MaYeuCau'] ?? null) ?: (string) Str::uuid();
+            $requestCode = $data['MaYeuCau'];
             $method = $data['HinhThuc'] === 'Chuyen khoan/QR' ? 'Chuyen khoan' : $data['HinhThuc'];
             $existing = DB::table('THANH_TOAN')->where('MaYeuCau', $requestCode)->first();
             if ($existing) {
-                if ((int) $existing->MaHD !== $id) {
-                    throw ValidationException::withMessages(['MaYeuCau' => 'Mã yêu cầu đã được sử dụng cho hóa đơn khác.']);
+                if ((int) $existing->MaHD !== $id || $existing->HinhThuc !== $method
+                    || (float)$existing->SoTien !== (float)$data['SoTien'] || (int)$existing->MaNV !== (int)$data['MaNV']) {
+                    throw ValidationException::withMessages(['MaYeuCau' => 'Mã yêu cầu đã được sử dụng cho dữ liệu khác.']);
                 }
                 return (int) $existing->MaTT;
             }
 
+            $this->assertInvoiceOpen($invoice);
             $total = (float) DB::table('CT_HOA_DON')->where('MaHD', $id)->sum('ThanhTien');
             $payable = max(0, $total - (float) $invoice->GiamGia);
             $paid = (float) DB::table('THANH_TOAN')->where('MaHD', $id)->where('TrangThaiGD', self::PAYMENT_SUCCESS)->sum('SoTien');
@@ -560,7 +567,7 @@ class CashierController extends Controller
             $paymentId = DB::table('THANH_TOAN')->insertGetId([
                 'MaHD' => $id,
                 'MaYeuCau' => $requestCode,
-                'MaGiaoDichCong' => $data['MaGiaoDichCong'] ?? null,
+                'MaGiaoDichCong' => null,
                 'HinhThuc' => $method,
                 'SoTien' => round((float) $data['SoTien'], 2),
                 'ThoiGian' => now(),
@@ -590,12 +597,31 @@ class CashierController extends Controller
     /** Xác minh giao dịch thẻ/QR sau khi kiểm tra thiết bị hoặc cổng thanh toán. */
     public function confirmPayment(Request $request, int $paymentId)
     {
-        $data = $request->validate([
-            'TrangThaiGD' => ['required', 'in:Thanh cong,That bai'],
-            'MaNV' => ['required', 'integer', 'exists:NHAN_VIEN,MaNV'],
-            'DaXacMinh' => ['required', 'accepted'],
-            'MaGiaoDichCong' => ['nullable', 'string', 'max:120'],
-        ]);
+        $payment = DB::table('THANH_TOAN')->where('MaTT', $paymentId)->first();
+        abort_unless($payment, 404);
+        abort_unless($payment->TrangThaiGD === self::PAYMENT_PENDING, 409, 'Giao dịch không còn chờ.');
+        $url = config('restaurant.gateway');
+        abort_unless(str_starts_with((string)$url, 'https://') && config('restaurant.token'), 503,
+            'Chưa cấu hình cổng thanh toán. Giao dịch vẫn chờ đối soát.');
+        try {
+            $response = \Illuminate\Support\Facades\Http::acceptJson()->withoutRedirecting()
+                ->withToken(config('restaurant.token'))->connectTimeout(3)->timeout(6)
+                ->get($url, ['MaYeuCau'=>$payment->MaYeuCau]);
+        } catch (\Illuminate\Http\Client\ConnectionException $e) {
+            abort(503, 'Chưa kết nối được cổng. Giao dịch vẫn chờ đối soát.');
+        }
+        $result = $response->json();
+        abort_unless($response->successful() && is_array($result)
+            && ($result['MaYeuCau'] ?? null) === $payment->MaYeuCau
+            && ($result['TienTe'] ?? null) === 'VND'
+            && is_numeric($result['SoTien'] ?? null)
+            && (float)$result['SoTien'] === (float)$payment->SoTien
+            && is_string($result['MaGiaoDichCong'] ?? null)
+            && trim($result['MaGiaoDichCong']) !== '' && mb_strlen($result['MaGiaoDichCong']) <= 120
+            && in_array($result['TrangThaiGD'] ?? null, [self::PAYMENT_SUCCESS, self::PAYMENT_FAILED], true),
+            409, 'Chưa có kết quả xác thực khớp từ cổng. Giữ trạng thái chờ.');
+        $data = ['MaNV'=>$request->user()->MaNV, 'TrangThaiGD'=>$result['TrangThaiGD'],
+            'MaGiaoDichCong'=>$result['MaGiaoDichCong']];
 
         $invoiceId = DB::transaction(function () use ($paymentId, $data) {
             $payment = DB::table('THANH_TOAN')->where('MaTT', $paymentId)->lockForUpdate()->first();
@@ -619,6 +645,8 @@ class CashierController extends Controller
                 }
             }
 
+            abort_if(DB::table('THANH_TOAN')->where('MaGiaoDichCong', $data['MaGiaoDichCong'])->exists(),
+                409, 'Mã giao dịch cổng đã được đối soát.');
             DB::table('THANH_TOAN')->where('MaTT', $paymentId)->update([
                 'TrangThaiGD' => $data['TrangThaiGD'],
                 'MaGiaoDichCong' => $data['MaGiaoDichCong'] ?? $payment->MaGiaoDichCong,
@@ -1122,16 +1150,12 @@ class CashierController extends Controller
 
     private function writeLog(string $action, string $entity, string $details): void
     {
-        try {
-            DB::table('NHAT_KY')->insert([
-                'ThoiGian' => now(),
-                'HanhDong' => mb_substr($action, 0, 100),
-                'DoiTuong' => mb_substr($entity, 0, 100),
-                'NoiDungThayDoi' => $details,
-                'MaTK' => null,
-            ]);
-        } catch (\Throwable $exception) {
-            // Nhật ký không được làm hỏng giao dịch nghiệp vụ chính.
-        }
+        DB::table('NHAT_KY')->insert([
+            'ThoiGian' => now(),
+            'HanhDong' => mb_substr($action, 0, 100),
+            'DoiTuong' => mb_substr($entity, 0, 100),
+            'NoiDungThayDoi' => $details,
+            'MaTK' => request()->user()->getAuthIdentifier(),
+        ]);
     }
 }

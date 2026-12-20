@@ -1,4 +1,32 @@
 <script setup>
+import { useLive } from '../services/live'
+import { submit, pending } from '../services/outbox'
+const props = defineProps({ user: {type: Object, required: true} })
+const ready = ref([])
+async function loadReady() {
+  if (!selectedBranch.value || !props.user.Quyen.includes('UC2.4')) return
+  const {data} = await api.get('/service-notifications', { params: {MaCS: selectedBranch.value} })
+  ready.value = data.filter(x => !x.DaDoc)
+}
+async function markReady(item) {
+  try {
+    await api.put('/service-notifications/' + item.MaTB + '/read', {MaCS: selectedBranch.value})
+    await loadReady()
+  } catch (e) { error.value = readError(e, 'Chưa thể cập nhật thông báo.') }
+}
+const fromDay = ref(''), toDay = ref(''), orderState = ref('')
+useLive(async () => {
+  if (saving.value || !selectedBranch.value) return
+  await loadReady()
+  const id = selectedOrderId.value
+  if (id) {
+    const { data } = await api.get('/orders/' + id)
+    if (id === selectedOrderId.value && !saving.value) order.value = data
+  }
+  const branch = selectedBranch.value
+  const result = await api.get('/orders', { params: { MaCS: branch } })
+  if (branch === selectedBranch.value) orders.value = result.data
+})
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
 
@@ -14,7 +42,7 @@ const menuItems = ref([])
 const orders = ref([])
 const selectedBranch = ref('')
 const selectedTable = ref('')
-const selectedEmployee = ref('')
+const selectedEmployee = ref(String(props.user.MaNV || ''))
 const selectedOrderId = ref(null)
 const order = ref(null)
 const menuSearch = ref('')
@@ -47,7 +75,9 @@ const menuPageCount = computed(() => Math.max(1, Math.ceil(availableMenu.value.l
 const paginatedMenu = computed(() => availableMenu.value.slice((menuPage.value - 1) * menuPageSize.value, menuPage.value * menuPageSize.value))
 const filteredOrders = computed(() => {
   const key = orderSearch.value.trim().toLocaleLowerCase('vi-VN')
-  return orders.value.filter(x => !key || `${x.MaOrder} ${x.SoBan} ${x.TenKV} ${x.NhanVienPhuTrach}`.toLocaleLowerCase('vi-VN').includes(key))
+  return orders.value.filter(x => (!orderState.value || x.TrangThai === orderState.value)
+      && (!fromDay.value || x.ThoiGianTao.slice(0,10) >= fromDay.value)
+      && (!toDay.value || x.ThoiGianTao.slice(0,10) <= toDay.value)).filter(x => !key || `${x.MaOrder} ${x.SoBan} ${x.TenKV} ${x.NhanVienPhuTrach}`.toLocaleLowerCase('vi-VN').includes(key))
     .sort((a, b) => Number(b.MaOrder) - Number(a.MaOrder))
 })
 const orderPageCount = computed(() => Math.max(1, Math.ceil(filteredOrders.value.length / pageSize.value)))
@@ -102,6 +132,7 @@ async function loadBranchData() {
   supervisors.value = Array.isArray(supervisorRes.data) ? supervisorRes.data : []
   menuItems.value = Array.isArray(m.data) ? m.data : []
   orders.value = Array.isArray(o.data) ? o.data : []
+  await loadReady()
   if (selectedEmployee.value && !employees.value.some(x => String(x.MaNV) === String(selectedEmployee.value))) selectedEmployee.value = ''
   if (!selectedEmployee.value && employees.value.length) selectedEmployee.value = String(employees.value[0].MaNV)
 }
@@ -131,12 +162,30 @@ async function refreshAll() {
     loading.value = false
   }
 }
+function localDraft() {
+  const table = tables.value.find(t => Number(t.MaBan) === Number(selectedTable.value))
+  if (!table || table.TrangThai !== 'Trong') {
+    error.value = 'Chỉ lập nháp ngoại tuyến cho bàn trống. Mở order có sẵn trước khi mất mạng.'
+    return
+  }
+  selectedOrderId.value = null
+  order.value = {
+    local: true, MaOrder: 'nháp', MaBan: table.MaBan, SoBan: table.SoBan, TenKV: table.TenKV,
+    MaNV: Number(selectedEmployee.value), ThoiGianTao: new Date().toISOString(), TrangThai: 'Dang mo',
+    ChiTiet: [], TamTinh: 0, MaYeuCau: key()
+  }
+  success.value = 'Nháp trên thiết bị. Nhấn gửi để lưu vào hàng đợi trước khi rời màn hình.'
+}
+function key() {
+  return globalThis.crypto?.randomUUID?.() || `pos-${Date.now()}-${Math.random().toString(36).slice(2,12)}`
+}
 async function createOrOpenOrder() {
   error.value = ''; success.value = ''
   if (!selectedTable.value) { error.value = 'Vui lòng chọn bàn trước.'; return }
   if (!selectedEmployee.value) { employeeModal.value = true; error.value = 'Cơ sở chưa có nhân viên phụ trách. Hãy tạo hồ sơ nhân viên demo để tiếp tục.'; return }
   saving.value = true
   try {
+    if (!navigator.onLine) return localDraft()
     const { data } = await api.post('/orders', { MaBan: Number(selectedTable.value), MaNV: Number(selectedEmployee.value) })
     selectedOrderId.value = data.MaOrder
     await loadOrder(data.MaOrder)
@@ -165,10 +214,19 @@ async function addMenuItem(item) {
   saving.value = true
   error.value = ''
   try {
-    const requestKey = globalThis.crypto?.randomUUID?.() || `pos-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
-    await api.post(`/orders/${order.value.MaOrder}/items`, {
+    if (order.value.local) {
+      const price = Number(item.DonGia) * quantity
+      order.value.ChiTiet.push({ ...item, MaCTOrder: key(), SoLuong: quantity, ThanhTien: price, GhiChu: addNote.value.trim() || null })
+      order.value.TamTinh += price
+      addNote.value = ''
+      addQuantity.value = 1
+      return
+    }
+    const requestKey = key()
+    const result = await submit(`/orders/${order.value.MaOrder}/items`, {
       MaMon: Number(item.MaMon), SoLuong: quantity, GhiChu: addNote.value.trim() || null, MaYeuCau: requestKey
-    })
+    }, `Order #${order.value.MaOrder} · ${item.TenMon} × ${quantity}`)
+    if (!result) { success.value = 'Chờ đồng bộ món. Chưa gửi tới bếp.'; return }
     addQuantity.value = 1
     addNote.value = ''
     await loadOrder(order.value.MaOrder)
@@ -241,10 +299,24 @@ async function cancelLine(detail) {
   else await executeLineAction(action)
 }
 async function sendOrder() {
+  if (pending.value.some(x => x.label.startsWith('Order #' + order.value?.MaOrder + ' ·'))) {
+    error.value = 'Cần đồng bộ hết món trước khi gửi bếp.'
+    return
+  }
   if (!order.value || !confirm(`Gửi order #${order.value.MaOrder} đến Bếp/Bar?`)) return
   saving.value = true
   try {
-    await api.post(`/orders/${order.value.MaOrder}/send`)
+    if (order.value.local) {
+      const { MaBan, MaNV, MaYeuCau, ChiTiet } = order.value
+      const items = ChiTiet.map(({MaMon, SoLuong, DonGia, GhiChu}) => ({MaMon,SoLuong,DonGia,GhiChu}))
+      const result = await submit('/orders/offline', {MaBan,MaNV,MaYeuCau,items}, 'Bàn ' + order.value.SoBan + ' · ' + items.length + ' dòng món')
+      order.value = null
+      if (!result) { success.value = 'Chờ đồng bộ order.'; return }
+      await loadOrder(result.data.MaOrder)
+    } else {
+      const sent = await submit(`/orders/${order.value.MaOrder}/send`, {MaYeuCau:key()}, 'Order #' + order.value.MaOrder + ' · gửi bếp')
+      if (!sent) { success.value = 'Chờ đồng bộ yêu cầu gửi bếp.'; return }
+    }
     await loadOrder(order.value.MaOrder)
     await loadBranchData()
     success.value = 'Đã gửi order. Các món đã được ghi nhận để Bếp/Bar tiếp nhận.'
@@ -254,7 +326,7 @@ async function sendOrder() {
 async function cancelOrder() {
   if (!order.value || !confirm(`Hủy toàn bộ order nháp #${order.value.MaOrder}?`)) return
   try {
-    await api.post(`/orders/${order.value.MaOrder}/cancel`)
+    if (!order.value.local) await api.post(`/orders/${order.value.MaOrder}/cancel`)
     success.value = 'Đã hủy order nháp.'
     order.value = null
     selectedOrderId.value = null
@@ -293,6 +365,9 @@ onMounted(loadInitial)
 
 <template>
   <div class="ui-view ui-view--orders">
+  <div v-for="item in ready" :key="item.MaTB" class="alert success" role="status">
+    {{ item.NoiDung }} <button class="text-btn" @click="markReady(item)">Đã đọc</button>
+  </div>
   <div class="page-heading">
     <div><p class="eyebrow">ĐIỀU HÀNH PHỤC VỤ</p><h1>Order / POS</h1><p class="muted">Lập order theo bàn, ghi nhận món gọi và chuyển yêu cầu đến Bếp hoặc quầy pha chế.</p></div>
     <div class="page-heading-actions"><button class="secondary-btn" :disabled="loading" @click="refreshAll">↻ Làm mới dữ liệu</button></div>
@@ -353,7 +428,9 @@ onMounted(loadInitial)
 
   <section class="panel active-orders-panel">
     <div class="panel-heading"><div><h2>Order đang hoạt động</h2><p class="panel-subtitle">Các phiếu đang soạn, đã gửi hoặc đang chờ thanh toán.</p></div><span class="result-count">{{ filteredOrders.length }} order</span></div>
-    <div class="order-search-row"><input v-model="orderSearch" placeholder="Tìm theo mã order, số bàn, khu vực..." /></div>
+    <div class="order-search-row">
+      <input type="date" aria-label="Từ ngày" v-model="fromDay"><input type="date" aria-label="Đến ngày" v-model="toDay">
+      <select v-model="orderState"><option value="">Mọi trạng thái</option><option value="Dang mo">Đang mở</option><option value="Da gui">Đã gửi</option><option value="Dang thanh toan">Đang thanh toán</option></select><input v-model="orderSearch" placeholder="Tìm theo mã order, số bàn, khu vực..." /></div>
     <div class="table-wrap"><table><thead><tr><th>Mã order</th><th>Bàn</th><th>Khu vực</th><th>Nhân viên</th><th>Thời gian</th><th>Số lượng</th><th>Tạm tính</th><th>Trạng thái</th><th></th></tr></thead><tbody>
       <tr v-if="!paginatedOrders.length"><td colspan="9" class="empty-state">Chưa có order đang hoạt động.</td></tr>
       <tr v-for="o in paginatedOrders" :key="o.MaOrder"><td class="code-cell">#{{ o.MaOrder }}</td><td><strong>{{ o.SoBan }}</strong></td><td>{{ o.TenKV }}</td><td>{{ o.NhanVienPhuTrach }}</td><td>{{ dateText(o.ThoiGianTao) }}</td><td>{{ o.TongSoLuong || 0 }}</td><td class="price-cell">{{ money(o.TamTinh) }}</td><td><span class="tag" :class="statusClass(o.TrangThai)">{{ statusText(o.TrangThai) }}</span></td><td><button class="text-btn" @click="openOrder(o)">Chi tiết</button></td></tr>

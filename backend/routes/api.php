@@ -80,7 +80,7 @@ Route::put('/tables/{id}', [DiningController::class, 'updateTable'])->middleware
 Route::delete('/tables/{id}', [DiningController::class, 'destroyTable'])->middleware('uc:UC1.2');
 Route::get('/available-tables', [DiningController::class, 'availableTables'])->middleware('uc:UC1.1,UC1.2,UC1.3,UC2.2');
 
-Route::get('/employees', [DiningController::class, 'employees'])->middleware('uc:UC1.1,UC2.2,UC2.3,UC2.4,UC2.5,UC5.1,UC5.4,UC6.1,UC6.3,UC7.1,UC7.3,UC7.6,UC8.3');
+Route::get('/employees', [DiningController::class, 'employees'])->middleware('uc:UC4.2,UC4.3,UC4.4,UC4.7,UC1.1,UC2.2,UC2.3,UC2.4,UC2.5,UC5.1,UC5.4,UC6.1,UC6.3,UC7.1,UC7.3,UC7.6,UC8.3');
 Route::post('/employees/quick', [DiningController::class, 'quickStoreEmployee'])->middleware('uc:UC6.1');
 Route::get('/customers', [DiningController::class, 'customers'])->middleware('uc:UC1.1');
 
@@ -99,6 +99,7 @@ Route::delete('/reservations/{id}', [DiningController::class, 'cancelReservation
 
 Route::get('/orders', [OrderController::class, 'index'])->middleware('uc:UC2.2,UC2.3,UC2.4');
 Route::get('/orders/supervisors', [OrderController::class, 'supervisors'])->middleware('uc:UC2.2,UC2.3');
+Route::post('/orders/offline', [OrderController::class, 'offline'])->middleware('uc:UC2.2');
 Route::post('/orders', [OrderController::class, 'store'])->middleware('uc:UC2.2');
 Route::get('/orders/{id}', [OrderController::class, 'show'])->middleware('uc:UC2.2,UC2.3,UC2.4');
 Route::post('/orders/{id}/items', [OrderController::class, 'addItem'])->middleware('uc:UC2.2');
@@ -140,40 +141,40 @@ Route::put(
 Route::get('/inventory/dashboard', [InventoryController::class, 'dashboard'])->middleware('uc:UC4.1');
 Route::get('/inventory/stock', [InventoryController::class, 'stock'])->middleware('uc:UC4.1');
 
-Route::get('/ingredients', [InventoryController::class, 'ingredients'])->middleware('uc:UC4.1');
+Route::get('/ingredients', [InventoryController::class, 'ingredients'])->middleware('uc:UC4.2,UC4.3,UC4.5,UC4.7,UC4.1');
 Route::post('/ingredients', [InventoryController::class, 'storeIngredient'])->middleware('uc:UC4.1');
 Route::put('/ingredients/{id}', [InventoryController::class, 'updateIngredient'])->middleware('uc:UC4.1');
 Route::delete('/ingredients/{id}', [InventoryController::class, 'disableIngredient'])->middleware('uc:UC4.1');
 
-Route::get('/suppliers', [InventoryController::class, 'suppliers'])->middleware('uc:UC4.6');
+Route::get('/suppliers', [InventoryController::class, 'suppliers'])->middleware('uc:UC4.2,UC4.7,UC4.6');
 Route::post('/suppliers', [InventoryController::class, 'storeSupplier'])->middleware('uc:UC4.6');
 Route::get('/suppliers/{id}/history', [InventoryController::class, 'supplierHistory'])->middleware('uc:UC4.6');
 Route::put('/suppliers/{id}', [InventoryController::class, 'updateSupplier'])->middleware('uc:UC4.6');
 Route::delete('/suppliers/{id}', [InventoryController::class, 'disableSupplier'])->middleware('uc:UC4.6');
 
-Route::get('/inventory/purchase-orders', [InventoryController::class, 'purchaseOrders'])->middleware('uc:UC4.7');
-Route::post('/inventory/purchase-orders', [InventoryController::class, 'storePurchaseOrder'])->middleware('uc:UC4.7');
-Route::put('/inventory/purchase-orders/{id}', [InventoryController::class, 'updatePurchaseOrder'])->middleware('uc:UC4.7');
+Route::get('/inventory/purchase-orders', [InventoryController::class, 'purchaseOrders'])->middleware('uc:UC4.2,UC4.7');
+Route::post('/inventory/purchase-orders', [InventoryController::class, 'storePurchaseOrder'])->middleware('uc:UC4.7')->middleware('business:Mua hang');
+Route::put('/inventory/purchase-orders/{id}', [InventoryController::class, 'updatePurchaseOrder'])->middleware('uc:UC4.7')->middleware('business:Mua hang');
 
 Route::post(
     '/inventory/purchase-orders/{id}/submit',
     [InventoryController::class, 'submitPurchaseOrder']
-)->middleware('uc:UC4.7');
+)->middleware('uc:UC4.7')->middleware('business:Mua hang');
 
 Route::post(
     '/inventory/purchase-orders/{id}/approve',
     [InventoryController::class, 'approvePurchaseOrder']
-)->middleware('uc:UC4.7');
+)->middleware('uc:UC4.7')->middleware('business:Ban giam doc');
 
 Route::post(
     '/inventory/purchase-orders/{id}/reject',
     [InventoryController::class, 'rejectPurchaseOrder']
-)->middleware('uc:UC4.7');
+)->middleware('uc:UC4.7')->middleware('business:Ban giam doc');
 
 Route::post(
     '/inventory/purchase-orders/{id}/send',
     [InventoryController::class, 'sendPurchaseOrder']
-)->middleware('uc:UC4.7');
+)->middleware('uc:UC4.7')->middleware('business:Mua hang');
 
 Route::get('/inventory/receipts', [InventoryController::class, 'receipts'])->middleware('uc:UC4.2');
 Route::post('/inventory/receipts', [InventoryController::class, 'storeReceipt'])->middleware('uc:UC4.2');
@@ -188,6 +189,9 @@ Route::post(
     [InventoryController::class, 'cancelReceipt']
 )->middleware('uc:UC4.2');
 
+Route::post('/bep-bar/issue-requests', [InventoryController::class, 'requestIssue'])->middleware('uc:UC3.3');
+Route::get('/bep-bar/issue-request-options', [InventoryController::class, 'issueOptions'])->middleware('uc:UC3.3');
+Route::post('/inventory/issues/{id}/confirm', [InventoryController::class, 'confirmIssue'])->middleware('uc:UC4.3');
 Route::get('/inventory/issues', [InventoryController::class, 'issues'])->middleware('uc:UC4.3');
 Route::post('/inventory/issues', [InventoryController::class, 'storeIssue'])->middleware('uc:UC4.3');
 
@@ -324,7 +328,7 @@ Route::prefix('hr')->group(function () {
     )->middleware('uc:UC6.2');
 
     // Xếp ca / chấm công.
-    Route::get('/attendance', [HumanResourcesController::class, 'attendance'])->middleware('uc:UC6.2,UC6.3');
+    Route::get('/attendance', [HumanResourcesController::class, 'attendance'])->middleware('uc:UC6.2,UC6.3,UC6.4');
     Route::post('/attendance', [HumanResourcesController::class, 'assignAttendance'])->middleware('uc:UC6.2,UC6.3');
     Route::patch('/attendance/{id}', [HumanResourcesController::class, 'updateAttendance'])->middleware('uc:UC6.2,UC6.3');
 
@@ -349,24 +353,24 @@ Route::prefix('hr')->group(function () {
     Route::post(
         '/payrolls/generate',
         [HumanResourcesController::class, 'generatePayroll']
-    )->middleware('uc:UC6.4');
+    )->middleware('uc:UC6.4')->middleware('business:Nhan su');
 
-    Route::put('/payrolls/{id}', [HumanResourcesController::class, 'updatePayroll'])->middleware('uc:UC6.4');
+    Route::put('/payrolls/{id}', [HumanResourcesController::class, 'updatePayroll'])->middleware('uc:UC6.4')->middleware('business:Nhan su');
 
     Route::post(
         '/payrolls/{id}/submit',
         [HumanResourcesController::class, 'submitPayroll']
-    )->middleware('uc:UC6.4');
+    )->middleware('uc:UC6.4')->middleware('business:Nhan su');
 
     Route::post(
         '/payrolls/{id}/return',
         [HumanResourcesController::class, 'returnPayroll']
-    )->middleware('uc:UC6.4');
+    )->middleware('uc:UC6.4')->middleware('business:Ke toan');
 
     Route::post(
         '/payrolls/{id}/approve',
         [HumanResourcesController::class, 'approvePayroll']
-    )->middleware('uc:UC6.4');
+    )->middleware('uc:UC6.4')->middleware('business:Ke toan');
 });
 
 // TASK 8: Quản trị hệ thống, quyền theo UC và yêu cầu hỗ trợ.

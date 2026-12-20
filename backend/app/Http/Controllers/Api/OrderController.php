@@ -64,6 +64,43 @@ class OrderController extends Controller
         return response()->json($query->limit(500)->get());
     }
 
+    /** Commit a locally drafted order and all its lines together. Never attach it to a different party. */
+    public function offline(Request $request)
+    {
+        $data = $request->validate([
+            'MaBan'=>['required','integer','exists:BAN,MaBan'],
+            'MaNV'=>['required','integer','exists:NHAN_VIEN,MaNV'],
+            'MaYeuCau'=>['required','string','max:60'],
+            'items'=>['required','array','min:1','max:100'],
+            'items.*.MaMon'=>['required','integer'],
+            'items.*.SoLuong'=>['required','integer','min:1','max:999'],
+            'items.*.DonGia'=>['required','numeric','min:0'],
+            'items.*.GhiChu'=>['nullable','string','max:1000'],
+        ]);
+        return DB::transaction(function () use ($request, $data) {
+            $table = DB::table('BAN')->where('MaBan',$data['MaBan'])->lockForUpdate()->first();
+            $prefix = 'draft:'.$data['MaYeuCau'].':';
+            $prior = DB::table('CHI_TIET_ORDER as ct')->join('PHIEU_ORDER as po','po.MaOrder','=','ct.MaOrder')
+                ->where('ct.MaYeuCau',$prefix.'0')->lockForUpdate()->first(['po.MaOrder','po.MaBan','po.MaNV']);
+            if ($prior) {
+                abort_unless((int)$prior->MaBan === (int)$data['MaBan'] && (int)$prior->MaNV === (int)$data['MaNV'],
+                    409, 'Mã đồng bộ đã được sử dụng.');
+                return response()->json(['MaOrder'=>$prior->MaOrder]);
+            }
+            abort_unless($table && $table->TrangThai === 'Trong', 409, 'Bàn đã thay đổi. Kiểm tra lại trước khi nhận khách.');
+            $created = $this->store($request)->getData();
+            abort_if($created->DaTonTai, 409, 'Đã có order khác trên bàn.');
+            foreach (array_values($data['items']) as $index=>$line) {
+                $line['MaYeuCau'] = $prefix.$index;
+                $response = $this->addItem(Request::create('/', 'POST', $line), $created->MaOrder);
+                $saved = DB::table('CHI_TIET_ORDER')->where('MaCTOrder',$response->getData()->MaCTOrder)->first();
+                abort_unless((float)$saved->DonGia === (float)$line['DonGia'], 409, 'Giá món đã thay đổi. Hãy xác nhận lại.');
+            }
+            $this->send($created->MaOrder);
+            return response()->json(['MaOrder'=>$created->MaOrder], 201);
+        }, 3);
+    }
+
     public function store(Request $request)
     {
         $data = $request->validate([
@@ -148,19 +185,21 @@ class OrderController extends Controller
             'MaMon' => ['required', 'integer', 'exists:MON,MaMon'],
             'SoLuong' => ['required', 'integer', 'min:1', 'max:999'],
             'GhiChu' => ['nullable', 'string', 'max:1000'],
-            'MaYeuCau' => ['nullable', 'string', 'max:80'],
+            'MaYeuCau' => ['required', 'string', 'max:80'],
         ]);
 
         $detailId = DB::transaction(function () use ($id, $data) {
             $order = DB::table('PHIEU_ORDER')->where('MaOrder', $id)->lockForUpdate()->first();
             abort_unless($order, 404, 'Không tìm thấy order.');
+            $duplicate = DB::table('CHI_TIET_ORDER')->where('MaYeuCau', $data['MaYeuCau'])->first();
+            if ($duplicate) {
+                abort_unless((int)$duplicate->MaOrder === $id && (int)$duplicate->MaMon === (int)$data['MaMon']
+                    && (int)$duplicate->SoLuong === (int)$data['SoLuong'] && $duplicate->GhiChu === ($data['GhiChu'] ?? null),
+                    409, 'Mã đồng bộ đã dùng cho dòng khác.');
+                return $duplicate->MaCTOrder;
+            }
             if (!in_array($order->TrangThai, ['Dang mo', 'Da gui'], true)) {
                 throw ValidationException::withMessages(['MaOrder' => 'Order đã kết thúc hoặc đang thanh toán, không thể thêm món.']);
-            }
-
-            if (!empty($data['MaYeuCau'])) {
-                $duplicate = DB::table('CHI_TIET_ORDER')->where('MaYeuCau', $data['MaYeuCau'])->first();
-                if ($duplicate) return $duplicate->MaCTOrder;
             }
 
             $branchId = DB::table('BAN as b')->join('KHU_VUC as kv', 'kv.MaKV', '=', 'b.MaKV')
@@ -187,7 +226,7 @@ class OrderController extends Controller
                 'DonGia' => $menuItem->DonGia,
                 'GhiChu' => $data['GhiChu'] ?? null,
                 'TrangThaiMon' => 'Cho che bien',
-                'ThoiGianNhan' => $order->TrangThai === 'Da gui' ? now() : null,
+                'ThoiGianNhan' => null,
                 'MaYeuCau' => $data['MaYeuCau'] ?? null,
             ];
 
@@ -395,6 +434,7 @@ class OrderController extends Controller
                 ]);
             }
 
+            if ($order->TrangThai === 'Da gui') return;
             $hasItems = DB::table('CHI_TIET_ORDER')->where('MaOrder', $id)
                 ->where('TrangThaiMon', '<>', 'Da huy')->exists();
             if (!$hasItems) {

@@ -56,6 +56,9 @@ class BepBarController extends Controller
         $query = $this->itemsQuery((int) $data['MaCS']);
 
         $department = $data['BoPhan'] ?? $data['NoiCheBien'] ?? null;
+        if (in_array($request->user()->TenVaiTro, ['Bep','Bar'], true)) {
+            $department = $request->user()->TenVaiTro;
+        }
         if ($department) {
             $query->where('dm.NoiCheBien', $department);
         }
@@ -121,6 +124,9 @@ class BepBarController extends Controller
             ],
         ]);
 
+        if (in_array($request->user()->TenVaiTro, ['Bep','Bar'], true)) {
+            $data['BoPhan'] = $request->user()->TenVaiTro;
+        }
         $result = DB::transaction(function () use ($detailId, $data) {
             $line = DB::table('CHI_TIET_ORDER')
                 ->where('MaCTOrder', $detailId)
@@ -244,9 +250,12 @@ class BepBarController extends Controller
         ]);
 
         $branch = (int) $data['MaCS'];
-        $read = Cache::store('file')->get('bepbar_read_' . $branch, []);
+        $read = Cache::store('file')->get('bepbar_read_' . $branch . '_' . $request->user()->MaTK, []);
 
         $rows = $this->itemsQuery($branch)
+            ->when($request->user()->TenVaiTro === 'Phuc vu',
+                fn ($q) => $q->where('po.MaNV', $request->user()->MaNV))
+            ->where('ct.TrangThaiMon','Hoan tat')
             ->whereNotNull('ct.ThoiGianHoanTat')
             ->where('ct.ThoiGianHoanTat', '>=', now()->subHours(24))
             ->orderByDesc('ct.ThoiGianHoanTat')
@@ -294,7 +303,7 @@ class BepBarController extends Controller
             'Không tìm thấy thông báo ở cơ sở đang chọn.'
         );
 
-        $key = 'bepbar_read_' . $branch;
+        $key = 'bepbar_read_' . $branch . '_' . $request->user()->MaTK;
         $read = Cache::store('file')->get($key, []);
         $read[] = $notificationId;
 

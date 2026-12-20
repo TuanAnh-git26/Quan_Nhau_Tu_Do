@@ -28,6 +28,9 @@ class EnsureBranchScope
 
         $branch = (int) $request->session()->get('qntd_branch_id', 0);
         $role = (string) $user->TenVaiTro;
+        if ($request->hasHeader("X-Queue-Owner")) {
+            abort_unless($request->header("X-Queue-Owner") === $user->MaTK."/".$branch, 409, "Phiên đồng bộ không khớp.");
+        }
 
         if ($role === 'Quan tri he thong') {
             // Quản trị hệ thống được phép chọn cơ sở trong từng màn hình.

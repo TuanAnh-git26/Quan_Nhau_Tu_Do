@@ -19,10 +19,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->statefulApi();
         $middleware->alias([
             'uc' => RequireUseCase::class,
+            'business' => App\Http\Middleware\RequireBusinessRole::class,
             'branch.scope' => EnsureBranchScope::class,
         ]);
         // Chỉ phát thống kê khi APP_ENV=local.
         $middleware->append(MeasureApiPerformance::class);
+        $middleware->append(App\Http\Middleware\NotifyKitchen::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
     })

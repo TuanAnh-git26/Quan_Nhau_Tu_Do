@@ -1696,17 +1696,13 @@ class HumanResourcesController extends Controller
         string $startDate,
         string $endDate
     ): void {
-        $openAttendance = DB::table('CHAM_CONG')
-            ->where('MaNV', $employeeId)
-            ->whereDate('Ngay', '>=', $startDate)
-            ->whereDate('Ngay', '<=', $endDate)
-            ->whereNotNull('GioVao')
-            ->whereNull('GioRa')
-            ->exists();
-
-        if ($openAttendance) {
+        $records = DB::table('CHAM_CONG')->where('MaNV', $employeeId)
+            ->whereBetween('Ngay', [$startDate, $endDate])->lockForUpdate()->get();
+        if ($records->isEmpty() || $records->contains(fn ($r) =>
+            $r->LoaiNghi ? ($r->GioVao || $r->GioRa) : (!$r->GioVao || !$r->GioRa)
+        )) {
             throw ValidationException::withMessages([
-                'ChamCong' => "Nhân viên #{$employeeId} còn ca chưa check-out trong kỳ lương.",
+                'ChamCong' => "Nhân viên #$employeeId thiếu dữ liệu công hoặc ca nghỉ không hợp lệ.",
             ]);
         }
     }
@@ -1716,14 +1712,12 @@ class HumanResourcesController extends Controller
         string $object,
         string $details
     ): void {
-        // Route hiện tại chưa truyền thông tin tài khoản đăng nhập.
-        // MaTK để NULL theo thiết kế bảng NHAT_KY.
         DB::table('NHAT_KY')->insert([
             'ThoiGian' => now(),
             'HanhDong' => mb_substr($action, 0, 100),
             'DoiTuong' => mb_substr($object, 0, 100),
             'NoiDungThayDoi' => $details,
-            'MaTK' => null,
+            'MaTK' => request()->user()->getAuthIdentifier(),
         ]);
     }
 }
