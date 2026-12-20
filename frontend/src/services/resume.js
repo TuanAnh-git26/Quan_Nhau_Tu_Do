@@ -1,22 +1,63 @@
-import { onActivated, onDeactivated } from 'vue'
+import { onActivated, onDeactivated, onUnmounted } from 'vue'
 import { readGeneration } from './api.js'
+import { subscribe } from './live.js'
+import { affects } from './topics.js'
 
-// onActivated also runs on first mount. Leave that load to the view.
-// Changes in another view invalidate the cooldown, even on a quick round trip.
-export function useResume(refresh, { interval = 10000, leave, failed } = {}) {
+// Coalesce bursts, keep one trailing refresh during an in-flight read, and
+// defer while an edit is open. Deactivated KeepAlive pages refresh on return.
+export function useResume(refresh, {
+  page, blocked, live = refresh, interval = 10000, leave, failed,
+} = {}) {
   let first = true
   let last = Date.now()
   let version = readGeneration()
+  let unsubscribe, timer, running = false, dirty = false
+
+  function schedule(topic) {
+    if (!affects(topic, page)) return
+    dirty = true
+    if (!timer && !running) timer = setTimeout(flush, 120)
+  }
+  async function flush() {
+    timer = undefined
+    if (!unsubscribe || !dirty) return
+    if (blocked?.()) {
+      timer = setTimeout(flush, 350)
+      return
+    }
+    running = true
+    dirty = false
+    last = Date.now()
+    version = readGeneration()
+    try { await live() }
+    catch (error) { console.warn('Không cập nhật được dữ liệu', error.message) }
+    finally {
+      running = false
+      if (dirty && unsubscribe) schedule('refresh')
+    }
+  }
   onActivated(() => {
+    unsubscribe = subscribe(schedule)
     if (first) {
       first = false
       return
     }
     const now = Date.now()
     if (!failed?.() && version === readGeneration() && now - last < interval) return
+    if (running || blocked?.()) return schedule('refresh')
     last = now
     version = readGeneration()
     void refresh()
   })
-  onDeactivated(() => leave?.())
+  function stop() {
+    if (!unsubscribe) return
+    unsubscribe()
+    unsubscribe = undefined
+    clearTimeout(timer)
+    timer = undefined
+    dirty = false
+    leave?.()
+  }
+  onDeactivated(stop)
+  onUnmounted(stop)
 }

@@ -165,7 +165,10 @@ onMounted(init)
 
 useResume(() => {
   if (!busy.value) return branch.value ? Promise.all([load(), loadEmployees()]) : init()
-}, { failed: () => error.value, leave: () => { modal.value = false } })
+}, {
+  page: 'finance',
+  blocked: () => busy.value || modal.value,
+  failed: () => error.value, leave: () => { modal.value = false } })
 </script>
 
 <template>

@@ -390,7 +390,10 @@ useResume(() => {
   if (saving.value) return
   void loadCategories()
   return selectedBranch.value ? loadItems(false, true) : loadBase()
-}, { failed: () => error.value, leave: () => { modalOpen.value = false } })
+}, {
+  page: 'menu',
+  blocked: () => saving.value || loading.value || modalOpen.value,
+  failed: () => error.value, leave: () => { modalOpen.value = false } })
 </script>
 
 <template>

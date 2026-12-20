@@ -54,6 +54,18 @@ Mở thêm một cửa sổ ở frontend và chạy `npm run live`. Truy cập h
 
 ## 4. Mất mạng và WebSocket
 
+### Đồng bộ 13 màn hình trên nhiều máy
+
+Laravel gửi tín hiệu sau khi API ghi dữ liệu thành công. WebSocket chỉ truyền tên nhóm thay đổi. Mỗi trình duyệt tự gọi API theo tài khoản, quyền và cơ sở đang chọn. Màn hình đang mở cập nhật trong nền. Nếu đang sửa trong hộp thoại, ứng dụng chờ đóng hộp thoại để tránh mất nội dung. Màn hình ẩn cập nhật khi mở lại. Thay đổi trực tiếp qua phpMyAdmin không phát tín hiệu.
+
+Để thử trong mạng LAN tin cậy, chạy các dịch vụ trên **một máy chủ**. Ví dụ máy chạy XAMPP có IPv4 `192.168.1.20`. Thay IP này bằng địa chỉ thực từ `ipconfig`.
+
+1. Bật MySQL. Trong `backend/.env`, đặt `LIVE_NOTIFICATIONS=true` và bổ sung `192.168.1.20:5173` vào `SANCTUM_STATEFUL_DOMAINS` hiện có. Dùng `SESSION_DOMAIN` trống hoặc `null` cho cookie theo máy chủ. Chạy `php artisan config:clear` rồi `php artisan serve --host=127.0.0.1 --port=8000` ở thư mục backend.
+2. Trong `frontend/.env` dùng `VITE_API_URL=/api`. Chạy `npm run live` trong một Terminal ở frontend. Trong Terminal PowerShell khác ở frontend, đặt `$env:VITE_DEV_HOST="0.0.0.0"` rồi chạy `npm run dev`. Chỉ cho phép cổng 5173 trong mạng riêng tin cậy. Giữ 8000, 8787 và MySQL nội bộ. Không dùng Vite dev để phục vụ Internet.
+3. Trên cả hai máy vào `http://192.168.1.20:5173` và đăng nhập riêng. Mở Danh mục món ở máy B, dùng máy A thêm hoặc sửa danh mục thử. Máy B sẽ tự cập nhật nếu bộ lọc và trang hiện tại chứa bản ghi. Dùng F12 → Network → WS để kiểm tra kết nối `/live` có mã 101. Khi thay đổi mã nguồn, khởi động lại cả ba dịch vụ và tải lại các tab đang mở.
+
+### Bản triển khai
+
 Dùng `npm run build` để tạo PWA trong frontend/dist. Kiểm tra qua localhost hoặc HTTPS. Khi triển khai cần chuyển tiếp /api, /login và /sanctum tới Laravel, /live tới ws://127.0.0.1:8787 và cho phép nâng cấp kết nối WebSocket. Dịch vụ Node chỉ phát tín hiệu tải lại, dữ liệu nghiệp vụ lấy qua API có xác thực. Khi dịch vụ dừng, màn hình dùng chu kỳ dự phòng 5 giây. Vite dev dùng proxy có sẵn. Service Worker chỉ bật cho bản build.
 
 Nạp phiên, sơ đồ bàn và thực đơn trước khi thử mất mạng. Chọn bàn trống, lập nháp và bấm gửi để lưu vào IndexedDB. Nháp chưa bấm gửi sẽ mất khi rời màn hình. Có thể xếp hàng món thêm trên order đã mở và yêu cầu thanh toán trên hóa đơn đang xem. Khi online, mở lại đúng tài khoản và cơ sở, kiểm tra mục Chờ đồng bộ. Cùng mã được dùng lại. Nếu giá thay đổi hoặc bàn không còn trống, kiểm tra thực tế trước khi bỏ yêu cầu và lập lại. Không xóa dữ liệu trình duyệt khi còn yêu cầu. Không dùng chung hồ sơ trình duyệt giữa các thiết bị không tin cậy.

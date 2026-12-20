@@ -267,16 +267,9 @@ const requests = { orders: 0, invoices: 0, reports: 0, order: 0, invoice: 0, sum
 const selectedOrder = ref(null)
 const selectedInvoice = ref(null)
 import { submit, pending } from '../services/outbox'
-import { onActivated, onDeactivated } from 'vue'
 const orderSearch = ref('')
 const fromDay = ref(''), toDay = ref(''), state = ref('')
 const approvalPassword = ref(''), reason = ref('')
-function refreshPaid() {
-  if (selectedInvoice.value) void selectInvoice(selectedInvoice.value.MaHD)
-  void loadInvoices(1)
-}
-onActivated(() => window.addEventListener('synced', refreshPaid))
-onDeactivated(() => window.removeEventListener('synced', refreshPaid))
 const invoiceSearch = ref('')
 const invoiceStatus = ref('')
 const promotions = ref([])
@@ -335,7 +328,7 @@ async function loadBranches() {
     await loadContext(false, true)
   } catch (err) { error.value = messageFromException(err) }
 }
-async function loadContext(resuming = false, opening = false) {
+async function loadContext(resuming = false, opening = false, silent = false) {
   const resume = resuming === true
   if (opening) {
     const params = { MaCS: MaCS.value }
@@ -347,7 +340,7 @@ async function loadContext(resuming = false, opening = false) {
     if (Array.isArray(shiftsData)) shifts.value = shiftsData
   }
   const branch = MaCS.value
-  clearMessages()
+  if (!silent) clearMessages()
   if (!MaCS.value) return
   try {
     // Queue the visible tab first on single-worker PHP servers.
@@ -386,12 +379,12 @@ async function loadOrders(page = 1, silent = false) {
   } catch (err) { if (request === requests.orders) error.value = messageFromException(err) }
   finally { if (request === requests.orders) loadingOrders.value = false }
 }
-async function selectOrder(id) {
-  clearMessages()
+async function selectOrder(id, silent = false) {
+  if (!silent) clearMessages()
   const request = ++requests.order
   try {
     const { data } = await api.get(`/cashier/orders/${id}`)
-    if (request !== requests.order) return
+    if (request !== requests.order || (silent && busy.value)) return
     selectedOrder.value = data
   } catch (err) { if (request === requests.order) error.value = messageFromException(err) }
 }
@@ -416,16 +409,28 @@ async function loadInvoices(page = 1) {
     invoices.value = data
   } catch (err) { if (request === requests.invoices) error.value = messageFromException(err) }
 }
-async function selectInvoice(id) {
-  clearMessages(); splitOpen.value = false; mergeSources.value = []
+function discountOf(invoice) {
+  const promotions = (invoice?.KhuyenMai || []).reduce((sum, item) => sum + Number(item.SoTienGiam || 0), 0)
+  return Math.max(0, Number(invoice?.GiamGia || 0) - promotions)
+}
+async function selectInvoice(id, silent = false) {
+  if (!silent) {
+    clearMessages()
+    splitOpen.value = false
+    mergeSources.value = []
+  }
   const request = ++requests.invoice
   try {
     const { data } = await api.get(`/cashier/invoices/${id}`)
-    if (request !== requests.invoice) return
+    if (request !== requests.invoice || (silent && (busy.value || splitOpen.value))) return
+    // Keep a manually entered partial payment when another terminal updates the bill.
+    const previous = selectedInvoice.value
     selectedInvoice.value = data
-    paymentAmount.value = Number(data.ConCoTheTaoGiaoDich || 0)
-    manualDiscount.value = Math.max(0, Number(data.GiamGia || 0) - (data.KhuyenMai || []).reduce((sum, item) => sum + Number(item.SoTienGiam || 0), 0))
-    splitQuantities.value = {}
+    if (!silent || Number(paymentAmount.value) === Number(previous?.ConCoTheTaoGiaoDich || 0)) {
+      paymentAmount.value = Number(data.ConCoTheTaoGiaoDich || 0)
+    }
+    if (!silent || manualDiscount.value === discountOf(previous)) manualDiscount.value = discountOf(data)
+    if (!silent) splitQuantities.value = {}
   } catch (err) { if (request === requests.invoice) error.value = messageFromException(err) }
 }
 async function loadPromotions() {
@@ -503,9 +508,9 @@ async function mergeSelectedInvoices() {
   finally { busy.value = false }
 }
 function printReceipt() { window.print() }
-async function loadShiftSummary() {
+async function loadShiftSummary(silent = false) {
   if (!MaCS.value || !MaCa.value) return
-  clearMessages()
+  if (silent !== true) clearMessages()
   const request = ++requests.summary
   try {
     const { data } = await api.get('/cashier/shift-summary', { params: { MaCS: MaCS.value, MaCa: MaCa.value, NgayCa: shiftDate.value } })
@@ -563,6 +568,17 @@ useResume(() => {
   if (!MaCS.value) return loadBranches()
   return loadContext(true)
 }, {
+  page: 'cashier',
+  live() {
+    if (!MaCS.value) return loadBranches()
+    return Promise.all([
+      loadContext(true, false, true),
+      selectedOrder.value && selectOrder(selectedOrder.value.MaOrder, true),
+      selectedInvoice.value && selectInvoice(selectedInvoice.value.MaHD, true),
+      shiftSummary.value && loadShiftSummary(true),
+    ])
+  },
+  blocked: () => busy.value || splitOpen.value || approvalPassword.value,
   interval: 0,
   leave: clearSelection,
 })

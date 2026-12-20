@@ -2,7 +2,6 @@
 import { useResume } from '../services/resume'
 import PaginationBar from '../components/PaginationBar.vue'
 import { PAGE_SIZE, usePagedRows } from '../services/paging'
-import { useLive } from '../services/live'
 import { submit, pending } from '../services/outbox'
 const props = defineProps({ user: {type: Object, required: true} })
 const ready = ref([])
@@ -18,18 +17,6 @@ async function markReady(item) {
   } catch (e) { error.value = readError(e, 'Chưa thể cập nhật thông báo.') }
 }
 const fromDay = ref(''), toDay = ref(''), orderState = ref('')
-useLive(async () => {
-  if (saving.value || !selectedBranch.value) return
-  await loadReady()
-  const id = selectedOrderId.value
-  if (id) {
-    const { data } = await api.get('/orders/' + id)
-    if (id === selectedOrderId.value && !saving.value) order.value = data
-  }
-  const branch = selectedBranch.value
-  const result = await api.get('/orders', { params: { MaCS: branch } })
-  if (branch === selectedBranch.value) orders.value = result.data
-})
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
 
@@ -384,6 +371,8 @@ useResume(() => {
   if (saving.value || loading.value) return
   return selectedBranch.value ? refreshAll() : loadInitial()
 }, {
+  page: 'orders',
+  blocked: () => saving.value || loading.value || supervisorModal.value || employeeModal.value,
   interval: 0,
   leave() {
     supervisorPassword.value = ''

@@ -24,7 +24,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
         // Chỉ phát thống kê khi APP_ENV=local.
         $middleware->append(MeasureApiPerformance::class);
-        $middleware->append(App\Http\Middleware\NotifyKitchen::class);
+        $middleware->append(App\Http\Middleware\NotifyChanges::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
     })

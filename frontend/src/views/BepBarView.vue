@@ -23,8 +23,7 @@ const savingIds = ref([])
 const error = ref('')
 const success = ref('')
 const lastUpdated = ref(null)
-import { useLive } from '../services/live'
-const connected = useLive(() => loadItems(true))
+import { connected } from '../services/live'
 const ingredients = ref([])
 const ingredient = ref('')
 const amount = ref(1)
@@ -207,15 +206,18 @@ async function updateItem(item) {
   }
 }
 
-onMounted(async () => {
-  await loadInitial()
+async function loadIngredients() {
   if (['Bep','Bar'].includes(props.user.TenVaiTro) && props.user.Quyen.includes('UC3.3')) {
     try { ingredients.value = (await api.get('/bep-bar/issue-request-options')).data }
     catch (e) { error.value = readError(e,'Không tải được nguyên liệu.') }
   }
-})
+}
+onMounted(() => Promise.all([loadInitial(), loadIngredients()]))
 
 useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
+  page: 'bep-bar',
+  live: () => Promise.all([selectedBranch.value ? loadItems(true) : loadInitial(), loadIngredients()]),
+  blocked: () => inFlight || loading.value || requesting.value || savingIds.value.length,
   interval: 0,
   leave: () => clearTimeout(searchTimer),
 })

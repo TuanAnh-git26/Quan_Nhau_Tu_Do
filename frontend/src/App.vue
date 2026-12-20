@@ -24,7 +24,8 @@ import FinanceView from './views/FinanceView.vue'
 import SystemView from './views/SystemView.vue'
 
 import { readLocation, rememberLocation, locationKey } from './services/navigation'
-import { clearReads } from './services/api'
+import { startLive } from './services/live'
+import { clearReads, readGeneration } from './services/api'
 import { createPrefetch } from './services/prefetch'
 const mobileMenuOpen = ref(false)
 const PROFILE_KEY = 'qntd:profile:v1'
@@ -108,7 +109,7 @@ const screenOwner = computed(() => JSON.stringify([
   locationKey(user.value), user.value?.TenVaiTro, user.value?.Quyen,
 ]))
 const visited = new Set()
-let prefetch, restartTimer
+let prefetch, restartTimer, stopLive, warmVersion
 function stopPrefetch() {
   clearTimeout(restartTimer)
   prefetch?.stop()
@@ -117,6 +118,7 @@ function stopPrefetch() {
 function startPrefetch() {
   stopPrefetch()
   if (user.value && !logoutBusy.value && !navigator.connection?.saveData) {
+    warmVersion = readGeneration()
     prefetch = createPrefetch(user.value, navigation.value.map(item => item.id), visited)
   }
 }
@@ -126,6 +128,8 @@ function afterWrite() {
   restartTimer = setTimeout(startPrefetch, 1500)
 }
 watch(screenOwner, () => {
+  stopLive?.()
+  stopLive = undefined
   stopPrefetch()
   visited.clear()
   clearReads()
@@ -141,12 +145,15 @@ function prepare(page) {
   clearTimeout(hoverTimer)
   if (!visited.has(page) && page !== currentPage.value && user.value) {
     hoverTimer = setTimeout(() => {
-      if (user.value && navigation.value.some(item => item.id === page)) prefetch?.prioritize(page)
+      if (!user.value || !navigation.value.some(item => item.id === page)) return
+      if (prefetch && warmVersion !== readGeneration()) startPrefetch()
+      prefetch?.prioritize(page)
     }, 100)
   }
 }
 onUnmounted(() => {
   clearTimeout(hoverTimer)
+  stopLive?.()
   stopPrefetch()
 })
 
@@ -193,6 +200,7 @@ function acceptProfile(data) {
   if (!navigation.value.some(x => x.id === currentPage.value)) {
     currentPage.value = 'dashboard'
   }
+  stopLive ??= startLive(loadMe)
   // Only warm lists after the server has confirmed this session.
   startPrefetch()
 }

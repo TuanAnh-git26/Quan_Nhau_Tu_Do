@@ -108,6 +108,8 @@ onMounted(() => loadBranches(true))
 onUnmounted(() => { sequence++ })
 
 useResume(() => selectedBranch.value ? loadMetrics(false, true) : loadBranches(), {
+  page: 'dashboard',
+  blocked: () => loadingBranches.value || loadingMetrics.value,
   failed: () => error.value,
 })
 </script>

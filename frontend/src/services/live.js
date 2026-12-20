@@ -1,55 +1,69 @@
-import { onActivated, onDeactivated, onUnmounted, ref } from 'vue'
+import { ref } from 'vue'
+import { clearReads } from './api.js'
+import { affectedPages } from './topics.js'
 
-export function useLive(refresh) {
-  const connected = ref(false)
-  let socket, retry, poll, stopped = true
-  let busy = false, again = false
-  async function update() {
-    if (document.hidden || stopped) return
-    if (busy) { again = true; return }
-    busy = true
-    try { await refresh() }
-    catch (e) { console.warn('Không tải được trạng thái mới', e.message) }
-    finally {
-      busy = false
-      if (again) { again = false; void update() }
+export const connected = ref(false)
+const listeners = new Set()
+
+export function subscribe(listener) {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+// One socket per authenticated tab. The relay never supplies business data.
+export function startLive(reloadProfile) {
+  let socket, retry, stopped = false, missed = false, checkProfile = false
+  function invalidate(topic) {
+    if (stopped || (topic !== 'refresh' && !Object.hasOwn(affectedPages, topic))) return
+    clearReads()
+    if (topic === 'access') checkProfile = true
+    if (document.hidden) { missed = true; return }
+    if (checkProfile) {
+      checkProfile = false
+      void reloadProfile()
+    }
+    for (const listener of listeners) listener(topic)
+  }
+  function resume() {
+    if (document.hidden) return
+    if (missed || !connected.value) {
+      missed = false
+      invalidate('refresh')
     }
   }
-  function connect(reconnecting = false) {
+  function synced() { invalidate('refresh') }
+  function connect() {
+    if (stopped) return
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
     socket = new WebSocket(protocol + '//' + location.host + '/live')
     socket.onopen = () => {
       connected.value = true
-      if (reconnecting) void update()
+      if (missed) {
+        checkProfile = true
+        resume()
+      }
     }
-    socket.onmessage = update
+    socket.onmessage = event => invalidate(event.data)
     socket.onclose = () => {
       connected.value = false
-      if (!stopped) retry = setTimeout(() => connect(true), 10000)
+      missed = true
+      if (!stopped) retry = setTimeout(connect, 5000)
     }
   }
-  onActivated(() => {
-    stopped = false
-    connect()
-    poll = setInterval(() => { if (!connected.value) void update() }, 5000)
-    document.addEventListener('visibilitychange', update)
-    window.addEventListener('synced', update)
-  })
-  function stop() {
-    if (stopped) return
-    again = false
-    connected.value = false
+  connect()
+  const poll = setInterval(() => {
+    if (!connected.value && !document.hidden && navigator.onLine) invalidate('refresh')
+  }, 5000)
+  document.addEventListener('visibilitychange', resume)
+  window.addEventListener('synced', synced)
+  return () => {
     stopped = true
     clearTimeout(retry)
     clearInterval(poll)
-    if (socket) {
-      socket.onopen = socket.onmessage = socket.onclose = null
-      socket.close()
-    }
-    document.removeEventListener('visibilitychange', update)
-    window.removeEventListener('synced', update)
+    document.removeEventListener('visibilitychange', resume)
+    window.removeEventListener('synced', synced)
+    connected.value = false
+    socket.onopen = socket.onmessage = socket.onclose = null
+    socket.close()
   }
-  onDeactivated(stop)
-  onUnmounted(stop)
-  return connected
 }

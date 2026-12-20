@@ -107,6 +107,8 @@ useResume(() => {
   if (saving.value || loading.value) return
   return branchId.value ? changeBranch(false, true) : initialize()
 }, {
+  page: 'complaints',
+  blocked: () => saving.value || loading.value || createOpen.value || editOpen.value,
   failed: () => error.value,
   leave: () => { createOpen.value = editOpen.value = false },
 })

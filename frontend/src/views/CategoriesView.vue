@@ -286,7 +286,10 @@ onMounted(() => load(true))
 
 useResume(() => {
   if (!saving.value && !loading.value) return load(false, true)
-}, { failed: () => error.value, leave: () => { modalOpen.value = false } })
+}, {
+  page: 'categories',
+  blocked: () => saving.value || loading.value || modalOpen.value,
+  failed: () => error.value, leave: () => { modalOpen.value = false } })
 </script>
 
 <template>

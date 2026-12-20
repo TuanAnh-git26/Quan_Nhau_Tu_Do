@@ -584,7 +584,10 @@ useResume(async () => {
   if (saving.value || loading.value) return
   if (!branchId.value) await loadBase()
   await loadAll()
-}, { failed: () => error.value, leave: () => { modal.value = '' } })
+}, {
+  page: 'inventory',
+  blocked: () => saving.value || loading.value || modal.value,
+  failed: () => error.value, leave: () => { modal.value = '' } })
 </script>
 
 <template>

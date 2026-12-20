@@ -17,6 +17,7 @@ const tabs = computed(() => [
 ])
 const tab=useSection('system', tabs.value.map(t => t.id)), roles=ref([]), rows=ref([]), branches=ref([]), employees=ref([])
 const page=ref(1), perPage=PAGE_SIZE, total=ref(0), query=ref(''), error=ref(''), notice=ref(''), busy=ref(false)
+const rightsDirty = ref(false)
 const chosenRole=ref(''), roleRights=ref([]), modal=ref(false), form=ref({})
 const allUcs = [
   ['UC1.1','Quản lý đặt bàn trước'],['UC1.2','Quản lý sơ đồ khu vực và bàn'],['UC1.3','Theo dõi và cập nhật trạng thái bàn'],
@@ -57,9 +58,23 @@ async function init(opening = false){
   }
   await initial
 }
-async function loadRoles(){try{roles.value=(await api.get('/system/roles')).data||[];if(!chosenRole.value&&roles.value.length)chosenRole.value=String(roles.value[0].MaVaiTro);await loadRights()}catch(e){error.value=err(e)}}
-async function loadRights(){if(!chosenRole.value)return;try{roleRights.value=(await api.get(`/system/roles/${chosenRole.value}/permissions`)).data||[]}catch(e){error.value=err(e)}}
-async function saveRights(){busy.value=true;try{await api.put(`/system/roles/${chosenRole.value}/permissions`,{Quyen:roleRights.value});notice.value='Đã lưu phân quyền.'}catch(e){error.value=err(e)}finally{busy.value=false}}
+async function loadRoles() {
+  try {
+    roles.value = (await api.get('/system/roles')).data || []
+    if (!chosenRole.value && roles.value.length) chosenRole.value = String(roles.value[0].MaVaiTro)
+    if (!rightsDirty.value) await loadRights()
+  } catch (e) { error.value = err(e) }
+}
+async function loadRights() {
+  rightsDirty.value = false
+  const role = chosenRole.value
+  if (!role) return
+  try {
+    const { data } = await api.get(`/system/roles/${role}/permissions`)
+    if (chosenRole.value === role && !rightsDirty.value) roleRights.value = data || []
+  } catch (e) { error.value = err(e) }
+}
+async function saveRights(){busy.value=true;try{await api.put(`/system/roles/${chosenRole.value}/permissions`,{Quyen:roleRights.value});rightsDirty.value=false;notice.value='Đã lưu phân quyền.'}catch(e){error.value=err(e)}finally{busy.value=false}}
 let requestId = 0
 async function load(opening = false) {
   const fetchList = opening === true ? api.openList : api.get
@@ -152,14 +167,18 @@ async function submitRole() {
     busy.value = false
   }
 }
-watch([tab],async()=>{page.value=1;await load()})
+watch([tab],async()=>{rightsDirty.value=false;page.value=1;await load()})
 onMounted(() => init(true))
 
 useResume(() => {
   if (!busy.value) return init()
 }, {
+  page: 'system',
+  live: () => tab.value === 'audit' ? load() : init(),
+  blocked: () => busy.value || modal.value || resetModal.value || roleModal.value || rightsDirty.value,
   failed: () => error.value,
   leave() {
+    rightsDirty.value = false
     modal.value = resetModal.value = roleModal.value = false
     form.value = {}
     resetForm.value = { row: null, pass: '', confirm: '', error: '' }
@@ -175,7 +194,7 @@ useResume(() => {
     <p v-if="apiNote" class="text-xs text-slate-500">{{ apiNote }}</p>
     <div class="flex flex-wrap gap-2 rounded-xl border bg-white p-2"><button v-for="t in tabs" :key="t.id" class="rounded-lg px-4 py-2 text-sm font-semibold" :class="tab===t.id?'bg-slate-800 text-white':'hover:bg-slate-100'" @click="tab=t.id">{{ t.name }}</button></div>
     <section class="rounded-xl border bg-white p-4">
-      <template v-if="tab==='roles'"><div class="mb-4 flex flex-wrap items-center gap-2"><label class="text-sm">Chọn vai trò<select v-model="chosenRole" class="ml-2 w-auto rounded border p-2" @change="loadRights"><option v-for="role in roles" :key="role.MaVaiTro" :value="String(role.MaVaiTro)">{{ role.TenVaiTro }}</option></select></label><button class="rounded border px-4 py-2 text-sm disabled:opacity-50" :disabled="busy" @click="openRole">Thêm vai trò</button><button class="rounded bg-slate-800 px-4 py-2 text-sm text-white disabled:opacity-50" :disabled="busy" @click="saveRights">Lưu quyền</button></div><div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"><label v-for="[code,name] in allUcs" :key="code" class="flex items-start gap-2 rounded-lg border p-2 text-xs"><input v-model="roleRights" :value="code" type="checkbox" class="mt-0.5 w-auto" /><span>{{ code }} – {{ name }}</span></label></div></template>
+      <template v-if="tab==='roles'"><div class="mb-4 flex flex-wrap items-center gap-2"><label class="text-sm">Chọn vai trò<select v-model="chosenRole" class="ml-2 w-auto rounded border p-2" @change="loadRights"><option v-for="role in roles" :key="role.MaVaiTro" :value="String(role.MaVaiTro)">{{ role.TenVaiTro }}</option></select></label><button class="rounded border px-4 py-2 text-sm disabled:opacity-50" :disabled="busy" @click="openRole">Thêm vai trò</button><button class="rounded bg-slate-800 px-4 py-2 text-sm text-white disabled:opacity-50" :disabled="busy" @click="saveRights">Lưu quyền</button></div><div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"><label v-for="[code,name] in allUcs" :key="code" class="flex items-start gap-2 rounded-lg border p-2 text-xs"><input v-model="roleRights" @change="rightsDirty = true" :value="code" type="checkbox" class="mt-0.5 w-auto" /><span>{{ code }} – {{ name }}</span></label></div></template>
       <template v-else-if="tab==='password'"><p class="mb-4 text-sm text-slate-500">Nên sử dụng mật khẩu dài, không dùng chung mật khẩu tài khoản cá nhân.</p><button class="rounded bg-slate-800 px-4 py-2 text-sm text-white" @click="open()">Đổi mật khẩu</button></template>
       <template v-else><div class="mb-4 flex flex-wrap items-center justify-between gap-3"><input v-if="['accounts','audit'].includes(tab)" v-model="query" @keyup.enter="page=1;load()" placeholder="Tìm kiếm..." class="max-w-xs rounded-lg border p-2 text-sm"/><div class="flex gap-2"><button class="rounded border px-4 py-2 text-sm" @click="page=1;load()">Làm mới</button><button v-if="['accounts','tickets'].includes(tab)" class="rounded bg-slate-800 px-4 py-2 text-sm text-white" @click="open()">+ Tạo mới</button></div></div>
         <div class="overflow-x-auto"><table class="w-full min-w-[850px] text-left text-xs"><thead class="bg-slate-50"><tr><th v-for="[key,name] in columns" :key="key" class="p-3">{{ name }}</th><th class="p-3">Thao tác</th></tr></thead><tbody><tr v-for="row in rows" :key="row.MaTK||row.MaNK||row.MaTicket" class="border-t"><td v-for="[key] in columns" :key="key" class="max-w-xs p-3 break-words">{{ ['TrangThai','MucUuTien'].includes(key)?status(row[key]):(row[key]??'—') }}</td><td class="p-3"><div class="flex gap-2"><button v-if="tab==='accounts'" @click="open(row)" class="rounded border px-2 py-1">Sửa</button><button v-if="tab==='accounts'" @click="openReset(row)" class="rounded border px-2 py-1">Đặt lại mật khẩu</button><button v-if="tab==='tickets'&&has('UC8.5')" @click="open(row)" class="rounded border px-2 py-1">Xử lý</button></div></td></tr><tr v-if="!rows.length"><td :colspan="columns.length+1" class="p-8 text-center text-slate-500">Không có dữ liệu.</td></tr></tbody></table></div>

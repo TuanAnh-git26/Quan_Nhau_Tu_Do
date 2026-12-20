@@ -237,6 +237,8 @@ useResume(() => {
   if (!branch.value && branches.value.length) return load()
   return Promise.all([load(), base()])
 }, {
+  page: 'hr',
+  blocked: () => busy.value || editing.value || inputModal.value.open,
   failed: () => error.value || contextError.value,
   leave() { editing.value = inputModal.value.open = false },
 })

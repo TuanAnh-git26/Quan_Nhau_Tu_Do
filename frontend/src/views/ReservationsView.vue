@@ -219,7 +219,11 @@ useResume(async () => {
   error.value = ''
   try { await loadBranchData() }
   catch (e) { error.value = readError(e, 'Không cập nhật được dữ liệu cơ sở.') }
-}, { interval: 3000, failed: () => error.value, leave: () => { modalOpen.value = false } })
+}, {
+  page: 'reservations',
+  blocked: () => saving.value || loading.value || modalOpen.value,
+  interval: 3000,
+  failed: () => error.value, leave: () => { modalOpen.value = false } })
 </script>
 
 <template>

@@ -200,7 +200,11 @@ useResume(async () => {
   error.value = ''
   try { await loadBranchData() }
   catch (e) { error.value = readError(e, 'Không cập nhật được dữ liệu cơ sở.') }
-}, { interval: 3000, failed: () => error.value, leave: () => { areaModal.value = tableModal.value = false } })
+}, {
+  page: 'areas-tables',
+  blocked: () => saving.value || loading.value || areaModal.value || tableModal.value,
+  interval: 3000,
+  failed: () => error.value, leave: () => { areaModal.value = tableModal.value = false } })
 </script>
 
 <template>
