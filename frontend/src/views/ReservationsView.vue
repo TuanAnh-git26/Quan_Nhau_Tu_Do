@@ -1,4 +1,5 @@
 <script setup>
+import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
 
@@ -16,7 +17,7 @@ const success = ref('')
 const modalOpen = ref(false)
 const editingId = ref(null)
 const currentPage = ref(1)
-const pageSize = ref(8)
+const pageSize = PAGE_SIZE
 
 function localDateTime(date) {
   const pad = n => String(n).padStart(2, '0')
@@ -48,8 +49,8 @@ const filteredReservations = computed(() => reservations.value.filter(x => {
   const matchesStatus = !statusFilter.value || x.TrangThai === statusFilter.value
   return matchesSearch && matchesStatus
 }).sort((a, b) => Number(b.MaDatBan) - Number(a.MaDatBan)))
-const pageCount = computed(() => Math.max(1, Math.ceil(filteredReservations.value.length / pageSize.value)))
-const paginatedReservations = computed(() => filteredReservations.value.slice((currentPage.value - 1) * pageSize.value, currentPage.value * pageSize.value))
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredReservations.value.length / pageSize)))
+const paginatedReservations = computed(() => filteredReservations.value.slice((currentPage.value - 1) * pageSize, currentPage.value * pageSize))
 const selectedTableRows = computed(() => availableTables.value.filter(t => form.value.MaBan.map(String).includes(String(t.MaBan))))
 
 function statusLabel(value) {
@@ -196,7 +197,8 @@ async function cancelReservation(item) {
   }
 }
 
-watch(selectedBranch, async () => {
+watch(selectedBranch, async (_, previous) => {
+  if (!previous) return
   if (!selectedBranch.value) return
   try { await loadBranchData() } catch (e) { error.value = readError(e, 'Không thể tải dữ liệu cơ sở.') }
 })
@@ -204,7 +206,7 @@ watch(() => [form.value.MaCS, form.value.ThoiGianDen, form.value.ThoiGianKetThuc
   if (modalOpen.value) loadAvailableTables()
 })
 watch([search, statusFilter], () => { currentPage.value = 1 })
-watch([filteredReservations, pageSize], () => { currentPage.value = Math.min(currentPage.value, pageCount.value) })
+watch([filteredReservations], () => { currentPage.value = Math.min(currentPage.value, pageCount.value) })
 onMounted(loadInitial)
 </script>
 
@@ -251,7 +253,7 @@ onMounted(loadInitial)
         </tbody>
       </table>
     </div>
-    <div v-if="filteredReservations.length" class="reservation-pagination"><span>Trang {{ currentPage }} / {{ pageCount }}</span><div><select v-model.number="pageSize"><option :value="5">5 / trang</option><option :value="8">8 / trang</option><option :value="15">15 / trang</option></select><button :disabled="currentPage <= 1" @click="currentPage--">Trước</button><button :disabled="currentPage >= pageCount" @click="currentPage++">Sau</button></div></div>
+    <div v-if="filteredReservations.length" class="reservation-pagination"><span>Trang {{ currentPage }} / {{ pageCount }}</span><div><button :disabled="currentPage <= 1" @click="currentPage--">Trước</button><button :disabled="currentPage >= pageCount" @click="currentPage++">Sau</button></div></div>
   </section>
 
   <div v-if="modalOpen" class="modal-backdrop" @click.self="modalOpen = false">

@@ -1,4 +1,6 @@
 <script setup>
+import { useSection } from '../services/navigation'
+import { PAGE_SIZE } from '../services/paging'
 const props = defineProps({user: { type: Object, required: true }})
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
@@ -10,10 +12,10 @@ const tabs = [
   { id: 'contracts', name: 'Hợp đồng' }, { id: 'shifts', name: 'Ca làm' },
   { id: 'attendance', name: 'Chấm công' }, { id: 'payrolls', name: 'Bảng lương' }
 ]
-const tab = ref(props.user.TenVaiTro === 'Ke toan' ? 'payrolls' : 'employees'), branches = ref([]), employees = ref([]), positions = ref([]), shifts = ref([])
-const branch = ref(''), month = ref(new Date().toLocaleDateString('sv-SE').slice(0, 7)), q = ref('')
+const tab = useSection('hr', props.user.TenVaiTro === 'Ke toan' ? ['payrolls'] : [...tabs.map(t => t.id), 'positions']), branches = ref([]), employees = ref([]), positions = ref([]), shifts = ref([])
+const branch = ref(String(props.user.MaCS || '')), month = ref(new Date().toLocaleDateString('sv-SE').slice(0, 7)), q = ref('')
 const contextError = ref('')
-const rows = ref([]), total = ref(0), page = ref(1), pageSize = ref(10), dashboard = ref({})
+const rows = ref([]), total = ref(0), page = ref(1), pageSize = PAGE_SIZE, dashboard = ref({})
 const busy = ref(false), error = ref(''), success = ref(''), editing = ref(false), form = ref({})
 const attendanceTotals = ref({})
 const payrollWarnings = ref([])
@@ -41,7 +43,7 @@ function result(value) {
   const rows = Array.isArray(wrapper) ? wrapper :
     Array.isArray(wrapper?.data) ? wrapper.data :
     Array.isArray(wrapper?.data?.data) ? wrapper.data.data : []
-  const total = wrapper?.total ?? wrapper?.data?.total ?? rows.length
+  const total = value?.total ?? wrapper?.total ?? wrapper?.data?.total ?? rows.length
   return { data: rows, total: Number(total) || 0 }
 }
 const err = e => Object.values(e?.response?.data?.errors || {}).flat().join(' ') || e?.response?.data?.message || e?.message || 'Không thể thực hiện thao tác.'
@@ -84,22 +86,12 @@ function emptyForm() {
 async function base() {
   contextError.value = ''
   try {
-    const [branchResult, meResult] = await Promise.allSettled([
-      api.get('/branches'),
-      api.get('/auth/me')
-    ])
-    if (branchResult.status !== 'fulfilled') {
-      contextError.value = 'Không lấy được danh sách cơ sở: ' + err(branchResult.reason)
-      return
+    const branchResult = await api.get('/branches')
+    branches.value = result(branchResult.data).data
+    if (!branches.value.some(x => String(x.MaCS) === branch.value)) {
+      branch.value = String(branches.value[0]?.MaCS || '')
     }
-    branches.value = result(branchResult.value.data).data
-    const user = meResult.status === 'fulfilled'
-      ? (meResult.value.data?.data ?? meResult.value.data) : {}
-    if (!branch.value && user?.MaCS && branches.value.some(x => Number(x.MaCS) === Number(user.MaCS))) {
-      branch.value = String(user.MaCS)
-    }
-    if (!branch.value && branches.value.length) branch.value = String(branches.value[0].MaCS)
-    if (!branches.value.length) contextError.value = 'Không có cơ sở đang hoạt động hoặc cơ sở chưa được phân quyền.'
+    if (!branch.value) { contextError.value = 'Không có cơ sở đang hoạt động.'; return }
     const params = branch.value ? { MaCS: branch.value } : {}
     if (props.user.TenVaiTro === 'Ke toan') return
     const [positionsResult, employeesResult, shiftsResult] = await Promise.allSettled([
@@ -115,39 +107,41 @@ async function base() {
     else contextError.value += ' Không tải được ca làm: ' + err(shiftsResult.reason)
   } catch (e) { contextError.value = 'Lỗi dữ liệu nền: ' + err(e) }
 }
+let requestId = 0
 async function load() {
+  const id = ++requestId
   busy.value = true
   error.value = ''
   payrollWarnings.value = []
   try {
-    const params = { page: page.value, per_page: pageSize.value }
+    const params = { page: page.value, per_page: pageSize }
     if (branch.value && tab.value !== 'positions') params.MaCS = branch.value
     if (q.value && ['employees','contracts','payrolls'].includes(tab.value)) params.q = q.value
     if (tab.value === 'payrolls') params.KyLuong = month.value + '-01'
-    const [listResult, dashboardResult] = await Promise.allSettled([
-      api.get('/hr/' + tab.value, { params }),
-      api.get('/hr/dashboard', { params: { MaCS: branch.value || undefined } })
-    ])
-    if (listResult.status === 'fulfilled') {
-      const payload = listResult.value.data
-      const paged = result(payload)
-      rows.value = Array.isArray(payload)
-        ? paged.data.slice((page.value - 1) * pageSize.value, page.value * pageSize.value)
-        : paged.data
-      total.value = paged.total
-    } else {
-      rows.value = []; total.value = 0
-      error.value = 'Không tải được ' + tabName.value + ': ' + err(listResult.reason)
-    }
-    if (dashboardResult.status === 'fulfilled') dashboard.value = dashboardResult.value.data?.data ?? dashboardResult.value.data
-    else error.value += (error.value ? ' | ' : '') + 'Không tải được tổng quan: ' + err(dashboardResult.reason)
-    if (tab.value === 'payrolls' && listResult.status === 'fulfilled') {
+    // Show the list as soon as it arrives, even if the totals take longer.
+    const list = api.get('/hr/' + tab.value, { params })
+    api.get('/hr/dashboard', { params: { MaCS: branch.value || undefined } })
+      .then(({ data }) => {
+        if (id === requestId) dashboard.value = data?.data ?? data
+      })
+      .catch(e => {
+        if (id === requestId) error.value += (error.value ? ' | ' : '') + 'Không tải được tổng quan: ' + err(e)
+      })
+    const { data: payload } = await list
+    if (id !== requestId) return
+    const paged = result(payload)
+    rows.value = Array.isArray(payload)
+      ? paged.data.slice((page.value - 1) * pageSize, page.value * pageSize)
+      : paged.data
+    total.value = paged.total
+    if (tab.value === 'payrolls') {
       try { await getPayrollAttendance() }
       catch (e) { payrollWarnings.value.push('Không tổng hợp được chấm công: ' + err(e)) }
     }
   } catch (e) {
-    error.value = err(e); rows.value = []; total.value = 0
-  } finally { busy.value = false }
+    if (id !== requestId) return
+    error.value = 'Không tải được ' + tabName.value + ': ' + err(e); rows.value = []; total.value = 0
+  } finally { if (id === requestId) busy.value = false }
 }
 
 function open(row = null) {
@@ -222,13 +216,17 @@ async function generatePayroll() {
     success.value = `Đã tạo ${data.SoLuongTaoMoi} bảng lương; bỏ qua ${data.SoLuongBoQua}.`; payrollWarnings.value = (data.DanhSachBoQua || []).map(x => `${x.HoTen}: ${x.LyDo}`); await load()
   } catch(e) { error.value = err(e) } finally { busy.value = false }
 }
-watch([tab, branch, month, pageSize], async () => {
+watch([tab, branch, month], async () => {
+  rows.value = []
   editing.value = false
   if (page.value !== 1) page.value = 1
   else await load()
 })
 watch(page, load)
-onMounted(async () => { await base(); await load() })
+onMounted(() => {
+  if (branch.value) void load()
+  void base()
+})
 </script>
 
 <template>
@@ -281,15 +279,7 @@ onMounted(async () => { await base(); await load() })
           </div></td>
         </tr><tr v-if="!rows.length"><td :colspan="columns.length+1" class="p-8 text-center text-slate-500">{{ busy ? 'Đang tải...' : 'Không có dữ liệu.' }}</td></tr></tbody>
       </table></div>
-      <PaginationBar v-if="tab !== 'contracts'" v-model:page="page" v-model:page-size="pageSize" :total="total" />
-      <div v-else class="mt-4 flex items-center justify-between gap-3 text-xs text-slate-500">
-        <span>Hợp đồng phân trang cố định 15 dòng/trang theo API hiện tại · tổng {{ total }} kết quả</span>
-        <div class="flex items-center gap-2">
-          <button :disabled="page <= 1" class="rounded border px-3 py-2 disabled:opacity-30" @click="page--">Trước</button>
-          <span>{{ page }}/{{ Math.max(1, Math.ceil(total / 15)) }}</span>
-          <button :disabled="page >= Math.ceil(total / 15)" class="rounded border px-3 py-2 disabled:opacity-30" @click="page++">Sau</button>
-        </div>
-      </div>
+      <PaginationBar v-model:page="page" :total="total" />
     </section>
     <div v-if="editing" class="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4" @click.self="editing=false">
       <form @submit.prevent="save" class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white p-5 shadow-2xl">

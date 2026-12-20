@@ -248,7 +248,7 @@ class HumanResourcesController extends Controller
         }
 
         return response()->json(
-            $query->paginate($data['per_page'] ?? 15)->withQueryString()
+            $query->paginate($data['per_page'] ?? 10)->withQueryString()
         );
     }
 
@@ -478,7 +478,7 @@ class HumanResourcesController extends Controller
         }
 
         return response()->json(
-            $query->paginate(15)->withQueryString()
+            $query->paginate(10)->withQueryString()
         );
     }
 
@@ -861,7 +861,7 @@ class HumanResourcesController extends Controller
         }
 
         return response()->json(
-            $query->paginate($data['per_page'] ?? 20)->withQueryString()
+            $query->paginate($data['per_page'] ?? 10)->withQueryString()
         );
     }
 
@@ -1265,7 +1265,7 @@ class HumanResourcesController extends Controller
         }
 
         return response()->json(
-            $query->paginate($data['per_page'] ?? 20)->withQueryString()
+            $query->paginate($data['per_page'] ?? 10)->withQueryString()
         );
     }
 

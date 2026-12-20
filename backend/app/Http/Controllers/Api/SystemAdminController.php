@@ -85,7 +85,7 @@ class SystemAdminController extends Controller
         if (!empty($data['q'])) {
             $query->where('tk.TenDangNhap', 'like', '%'.$data['q'].'%');
         }
-        return response()->json($query->paginate($data['per_page'] ?? 15));
+        return response()->json($query->paginate($data['per_page'] ?? 10));
     }
 
     public function createAccount(Request $request)
@@ -191,7 +191,7 @@ class SystemAdminController extends Controller
         if (!empty($data['q'])) {
             $query->where('nk.HanhDong', 'like', '%'.$data['q'].'%');
         }
-        return response()->json($query->paginate($data['per_page'] ?? 20));
+        return response()->json($query->paginate($data['per_page'] ?? 10));
     }
 
     public function tickets(Request $request)
@@ -202,7 +202,7 @@ class SystemAdminController extends Controller
         if ($request->user()->TenVaiTro !== 'Quan tri he thong') {
             $query->where('MaCS', (int) $request->session()->get('qntd_branch_id'));
         }
-        return response()->json($query->paginate(15));
+        return response()->json($query->paginate(10));
     }
 
     public function createTicket(Request $request)

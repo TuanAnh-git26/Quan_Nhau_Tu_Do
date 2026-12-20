@@ -1,4 +1,7 @@
 <script setup>
+import { useSection } from '../services/navigation'
+import PaginationBar from '../components/PaginationBar.vue'
+import { usePagedRows, PAGE_SIZE } from '../services/paging'
 const props = defineProps({user: { type: Object, required: true }})
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
@@ -17,7 +20,7 @@ const tabs = [
   { id: 'recipes', label: 'Định mức món' }
 ].filter((_, i) => can(...[['UC4.1'],['UC4.1'],['UC4.6'],['UC4.7','UC4.2'],['UC4.2'],['UC4.3'],['UC4.4'],['UC4.5']][i]))
 
-const activeTab = ref(tabs[0]?.id)
+const activeTab = useSection('inventory', tabs.map(t => t.id))
 const branches = ref([])
 const employees = ref([])
 const ingredients = ref([])
@@ -154,6 +157,17 @@ function handleError(err, fallback) {
   success.value = ''
 }
 
+const collections = {
+  overview: lowStockItems, ingredients: filteredIngredients, suppliers: filteredSuppliers,
+  'purchase-orders': purchaseOrders, receipts, issues, stocktakes, recipes,
+}
+const activeList = computed(() => collections[activeTab.value]?.value || [])
+const { page, rows: visibleRows } = usePagedRows(activeList)
+watch([activeTab, search], () => { page.value = 1 })
+const { page: poPage, rows: historyPO, total: poTotal } = usePagedRows(computed(() => supplierHistory.value?.purchaseOrders || []))
+const { page: receiptPage, rows: historyReceipts, total: receiptTotal } = usePagedRows(computed(() => supplierHistory.value?.receipts || []))
+watch(supplierHistory, () => { poPage.value = receiptPage.value = 1 })
+
 async function approveIssue(row) {
   saving.value = true
   try {
@@ -183,41 +197,48 @@ async function loadBase() {
   }
 }
 
+let inventoryRequest = 0
+const pendingLists = ref(new Set())
+const loadingList = computed(() => pendingLists.value.has(activeTab.value))
 async function loadAll() {
   if (!branchId.value) return
+  const id = ++inventoryRequest
   loading.value = true
   error.value = ''
+  const params = { MaCS: branchId.value }
+  // Ưu tiên danh sách đang xem, cho phép hiển thị trước dữ liệu phụ.
+  const lists = [
+    ['overview', stock, '/inventory/stock', can('UC4.1'), params],
+    ['dashboard', dashboard, '/inventory/dashboard', can('UC4.1'), params],
+    ['ingredients', ingredients, '/ingredients', can('UC4.1','UC4.2','UC4.3','UC4.5','UC4.7'), params],
+    ['suppliers', suppliers, '/suppliers', can('UC4.2','UC4.6','UC4.7')],
+    ['purchase-orders', purchaseOrders, '/inventory/purchase-orders', can('UC4.2','UC4.7'), params],
+    ['receipts', receipts, '/inventory/receipts', can('UC4.2'), params],
+    ['issues', issues, '/inventory/issues', can('UC4.3'), params],
+    ['stocktakes', stocktakes, '/inventory/stocktakes', can('UC4.4'), params],
+    ['recipes', recipes, '/inventory/recipes', can('UC4.5')],
+    ['employees', employees, '/employees', can('UC4.2','UC4.3','UC4.4','UC4.7'), params],
+  ].filter(item => item[3]).sort(([a], [b]) => Number(b === activeTab.value) - Number(a === activeTab.value))
+  pendingLists.value = new Set(lists.map(([key]) => key))
   try {
-    const params = { MaCS: branchId.value }
-    const [dash, ing, sup, stockRows, po, rec, iss, count, recipeRows, employeeRows] = await Promise.all([
-      can('UC4.1') ? api.get('/inventory/dashboard', { params }) : { data: [] },
-      can('UC4.1','UC4.2','UC4.3','UC4.5','UC4.7') ? api.get('/ingredients', { params }) : { data: [] },
-      can('UC4.2','UC4.6','UC4.7') ? api.get('/suppliers') : { data: [] },
-      can('UC4.1') ? api.get('/inventory/stock', { params }) : { data: [] },
-      can('UC4.2','UC4.7') ? api.get('/inventory/purchase-orders', { params }) : { data: [] },
-      can('UC4.2') ? api.get('/inventory/receipts', { params }) : { data: [] },
-      can('UC4.3') ? api.get('/inventory/issues', { params }) : { data: [] },
-      can('UC4.4') ? api.get('/inventory/stocktakes', { params }) : { data: [] },
-      can('UC4.5') ? api.get('/inventory/recipes') : { data: [] },
-      can('UC4.2','UC4.3','UC4.4','UC4.7') ? api.get('/employees', { params }) : { data: [] },
-    ])
-    dashboard.value = dash.data || {}
-    ingredients.value = ing.data || []
-    suppliers.value = sup.data || []
-    stock.value = stockRows.data || []
-    purchaseOrders.value = po.data || []
-    receipts.value = rec.data || []
-    issues.value = iss.data || []
-    stocktakes.value = count.data || []
-    recipes.value = recipeRows.data || []
-    employees.value = employeeRows.data || []
+    const results = await Promise.allSettled(lists.map(async ([key, target, url, , query]) => {
+      try {
+        const { data } = await api.get(url, { params: query })
+        if (id === inventoryRequest) target.value = data || (target === dashboard ? {} : [])
+      } finally {
+        if (id === inventoryRequest) pendingLists.value.delete(key)
+      }
+    }))
+    if (id !== inventoryRequest) return
+    const failure = results.find(result => result.status === 'rejected')
+    if (failure) throw failure.reason
     if (!activeEmployees.value.some(item => Number(item.MaNV) === Number(employeeId.value))) {
       employeeId.value = activeEmployees.value.length ? String(activeEmployees.value[0].MaNV) : ''
     }
   } catch (err) {
     handleError(err, 'Không tải được dữ liệu kho. Kiểm tra API Đợt 4 và kết nối máy chủ.')
   } finally {
-    loading.value = false
+    if (id === inventoryRequest) loading.value = false
   }
 }
 
@@ -228,6 +249,9 @@ onMounted(async () => {
 
 watch(branchId, async (next, previous) => {
   if (!previous) return
+  page.value = 1
+  dashboard.value = {}
+  for (const list of [stock, ingredients, purchaseOrders, receipts, issues, stocktakes, employees]) list.value = []
   employeeId.value = ''
   await loadAll()
 })
@@ -619,9 +643,9 @@ async function saveRecipe() {
         <table>
           <thead><tr><th>Nguyên liệu</th><th>Đơn vị</th><th>Tồn hiện tại</th><th>Mức tối thiểu</th><th>Trạng thái</th></tr></thead>
           <tbody>
-            <tr v-if="loading"><td colspan="5" class="empty-state">Đang tải dữ liệu…</td></tr>
+            <tr v-if="loadingList && !visibleRows.length"><td colspan="5" class="empty-state">Đang tải dữ liệu…</td></tr>
             <tr v-else-if="!lowStockItems.length"><td colspan="5" class="empty-state">Không có nguyên liệu nào dưới mức tồn tối thiểu.</td></tr>
-            <tr v-for="item in lowStockItems" :key="item.MaNL">
+            <tr v-for="item in visibleRows" :key="item.MaNL">
               <td><strong>{{ item.TenNL }}</strong></td><td>{{ item.DonViTinh }}</td>
               <td class="price-cell">{{ quantity(item.TonHienTai) }}</td><td>{{ quantity(item.TonToiThieu) }}</td>
               <td><span class="tag planned">Cần bổ sung</span></td>
@@ -629,6 +653,7 @@ async function saveRecipe() {
           </tbody>
         </table>
       </div>
+      <PaginationBar v-if="activeList.length > PAGE_SIZE" v-model:page="page" :total="activeList.length" />
     </section>
 
     <section class="quick-grid inventory-quick-grid">
@@ -648,9 +673,9 @@ async function saveRecipe() {
       <div class="table-wrap"><table>
         <thead><tr><th>Mã</th><th>Tên nguyên liệu</th><th>Đơn vị</th><th>Tồn hiện tại</th><th>Tồn tối thiểu</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
         <tbody>
-          <tr v-if="loading"><td colspan="7" class="empty-state">Đang tải dữ liệu…</td></tr>
+          <tr v-if="loadingList && !visibleRows.length"><td colspan="7" class="empty-state">Đang tải dữ liệu…</td></tr>
           <tr v-else-if="!filteredIngredients.length"><td colspan="7" class="empty-state">Chưa có nguyên liệu phù hợp.</td></tr>
-          <tr v-for="item in filteredIngredients" :key="item.MaNL">
+          <tr v-for="item in visibleRows" :key="item.MaNL">
             <td class="code-cell">#{{ item.MaNL }}</td><td><strong>{{ item.TenNL }}</strong></td><td>{{ item.DonViTinh }}</td>
             <td :class="item.CanhBao ? 'price-cell inventory-low' : ''">{{ quantity(item.TonHienTai) }}</td>
             <td>{{ quantity(item.TonToiThieu) }}</td><td><span :class="statusClass(item.TrangThai)">{{ item.TrangThai === 'Dang su dung' ? 'Đang sử dụng' : 'Ngừng sử dụng' }}</span></td>
@@ -658,6 +683,7 @@ async function saveRecipe() {
           </tr>
         </tbody>
       </table></div>
+      <PaginationBar v-if="activeList.length > PAGE_SIZE" v-model:page="page" :total="activeList.length" />
     </section>
   </template>
 
@@ -670,15 +696,16 @@ async function saveRecipe() {
       <div class="table-wrap"><table>
         <thead><tr><th>Mã</th><th>Nhà cung cấp</th><th>Số điện thoại</th><th>Email</th><th>Địa chỉ</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
         <tbody>
-          <tr v-if="loading"><td colspan="7" class="empty-state">Đang tải dữ liệu…</td></tr>
+          <tr v-if="loadingList && !visibleRows.length"><td colspan="7" class="empty-state">Đang tải dữ liệu…</td></tr>
           <tr v-else-if="!filteredSuppliers.length"><td colspan="7" class="empty-state">Chưa có nhà cung cấp phù hợp.</td></tr>
-          <tr v-for="item in filteredSuppliers" :key="item.MaNCC">
+          <tr v-for="item in visibleRows" :key="item.MaNCC">
             <td class="code-cell">#{{ item.MaNCC }}</td><td><strong>{{ item.TenNCC }}</strong></td><td>{{ item.SDT || '—' }}</td><td>{{ item.Email || '—' }}</td><td>{{ item.DiaChi || '—' }}</td>
             <td><span :class="statusClass(item.TrangThai)">{{ item.TrangThai === 'Dang hop tac' ? 'Đang hợp tác' : 'Ngừng hợp tác' }}</span></td>
             <td><div class="actions"><button class="text-btn" @click="openSupplierHistory(item)">Lịch sử</button><button class="text-btn" @click="openSupplier(item)">Sửa</button><button v-if="item.TrangThai === 'Dang hop tac'" class="text-btn danger-text" @click="disableSupplier(item)">Ngừng</button></div></td>
           </tr>
         </tbody>
       </table></div>
+      <PaginationBar v-if="activeList.length > PAGE_SIZE" v-model:page="page" :total="activeList.length" />
     </section>
   </template>
 
@@ -691,9 +718,9 @@ async function saveRecipe() {
       <div class="table-wrap"><table>
         <thead><tr><th>Mã PO</th><th>Ngày lập</th><th>Nhà cung cấp</th><th>Cơ sở</th><th>Tổng tiền</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
         <tbody>
-          <tr v-if="loading"><td colspan="7" class="empty-state">Đang tải dữ liệu…</td></tr>
+          <tr v-if="loadingList && !visibleRows.length"><td colspan="7" class="empty-state">Đang tải dữ liệu…</td></tr>
           <tr v-else-if="!purchaseOrders.length"><td colspan="7" class="empty-state">Chưa có đơn đặt hàng.</td></tr>
-          <tr v-for="item in purchaseOrders" :key="item.MaPO">
+          <tr v-for="item in visibleRows" :key="item.MaPO">
             <td class="code-cell">#PO-{{ item.MaPO }}</td><td>{{ dateTime(item.NgayLap) }}</td><td><strong>{{ item.TenNCC }}</strong></td><td>{{ item.TenCS }}</td><td class="price-cell">{{ money(item.TongTien) }}</td>
             <td><span :class="statusClass(item.TrangThai)">{{ poStatus(item.TrangThai) }}</span><small v-if="item.LyDoTuChoi" class="inventory-rejection">{{ item.LyDoTuChoi }}</small></td>
             <td><div class="actions inventory-actions">
@@ -706,6 +733,7 @@ async function saveRecipe() {
           </tr>
         </tbody>
       </table></div>
+      <PaginationBar v-if="activeList.length > PAGE_SIZE" v-model:page="page" :total="activeList.length" />
     </section>
   </template>
 
@@ -715,15 +743,16 @@ async function saveRecipe() {
       <div class="table-wrap"><table>
         <thead><tr><th>Mã phiếu</th><th>Ngày nhập</th><th>Nhà cung cấp</th><th>PO</th><th>Người nhập</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
         <tbody>
-          <tr v-if="loading"><td colspan="7" class="empty-state">Đang tải dữ liệu…</td></tr>
+          <tr v-if="loadingList && !visibleRows.length"><td colspan="7" class="empty-state">Đang tải dữ liệu…</td></tr>
           <tr v-else-if="!receipts.length"><td colspan="7" class="empty-state">Chưa có phiếu nhập kho.</td></tr>
-          <tr v-for="item in receipts" :key="item.MaPN">
+          <tr v-for="item in visibleRows" :key="item.MaPN">
             <td class="code-cell">#PN-{{ item.MaPN }}</td><td>{{ dateTime(item.NgayNhap) }}</td><td><strong>{{ item.TenNCC }}</strong></td><td>{{ item.MaPO ? `#PO-${item.MaPO}` : 'Không có PO' }}</td><td>{{ item.NguoiNhap }}</td>
             <td><span :class="statusClass(item.TrangThai)">{{ docStatus(item.TrangThai) }}</span></td>
             <td><div class="actions"><button v-if="item.TrangThai === 'Nhap nhap'" class="text-btn" @click="confirmReceipt(item)">Xác nhận</button><button v-if="item.TrangThai === 'Nhap nhap'" class="text-btn danger-text" @click="cancelReceipt(item)">Hủy</button></div></td>
           </tr>
         </tbody>
       </table></div>
+      <PaginationBar v-if="activeList.length > PAGE_SIZE" v-model:page="page" :total="activeList.length" />
     </section>
   </template>
 
@@ -733,9 +762,9 @@ async function saveRecipe() {
       <div class="table-wrap"><table>
         <thead><tr><th>Mã phiếu</th><th>Ngày xuất</th><th>Bộ phận nhận</th><th>Người lập</th><th>Người xác nhận</th><th>Trạng thái</th></tr></thead>
         <tbody>
-          <tr v-if="loading"><td colspan="6" class="empty-state">Đang tải dữ liệu…</td></tr>
+          <tr v-if="loadingList && !visibleRows.length"><td colspan="6" class="empty-state">Đang tải dữ liệu…</td></tr>
           <tr v-else-if="!issues.length"><td colspan="6" class="empty-state">Chưa có phiếu xuất kho.</td></tr>
-          <tr v-for="item in issues" :key="item.MaPX">
+          <tr v-for="item in visibleRows" :key="item.MaPX">
             <td class="code-cell">#PX-{{ item.MaPX }}
               <p v-if="item.DeNghi">{{ requestSummary(item) }}</p>
               <button v-if="item.DeNghi && item.TrangThai === 'Cho xac nhan'" :disabled="saving" class="primary-btn" @click="approveIssue(item)">Xác nhận xuất</button>
@@ -743,6 +772,7 @@ async function saveRecipe() {
           </tr>
         </tbody>
       </table></div>
+      <PaginationBar v-if="activeList.length > PAGE_SIZE" v-model:page="page" :total="activeList.length" />
     </section>
   </template>
 
@@ -752,15 +782,16 @@ async function saveRecipe() {
       <div class="table-wrap"><table>
         <thead><tr><th>Mã phiếu</th><th>Ngày kiểm kê</th><th>Cơ sở</th><th>Người lập</th><th>Số mặt hàng</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
         <tbody>
-          <tr v-if="loading"><td colspan="7" class="empty-state">Đang tải dữ liệu…</td></tr>
+          <tr v-if="loadingList && !visibleRows.length"><td colspan="7" class="empty-state">Đang tải dữ liệu…</td></tr>
           <tr v-else-if="!stocktakes.length"><td colspan="7" class="empty-state">Chưa có phiếu kiểm kê.</td></tr>
-          <tr v-for="item in stocktakes" :key="item.MaKK">
+          <tr v-for="item in visibleRows" :key="item.MaKK">
             <td class="code-cell">#KK-{{ item.MaKK }}</td><td>{{ dateTime(item.NgayKK) }}</td><td>{{ item.TenCS }}</td><td>{{ item.NguoiLap }}</td><td>{{ item.items?.length || 0 }}</td>
             <td><span :class="statusClass(item.TrangThai)">{{ docStatus(item.TrangThai) }}</span></td>
             <td><button v-if="item.TrangThai === 'Nhap'" class="text-btn" @click="confirmStocktake(item)">Xác nhận & điều chỉnh</button></td>
           </tr>
         </tbody>
       </table></div>
+      <PaginationBar v-if="activeList.length > PAGE_SIZE" v-model:page="page" :total="activeList.length" />
     </section>
   </template>
 
@@ -770,15 +801,16 @@ async function saveRecipe() {
       <div class="table-wrap"><table>
         <thead><tr><th>Món</th><th>Danh mục</th><th>Bộ phận</th><th>Số nguyên liệu</th><th>Định mức</th><th>Thao tác</th></tr></thead>
         <tbody>
-          <tr v-if="loading"><td colspan="6" class="empty-state">Đang tải dữ liệu…</td></tr>
+          <tr v-if="loadingList && !visibleRows.length"><td colspan="6" class="empty-state">Đang tải dữ liệu…</td></tr>
           <tr v-else-if="!recipes.length"><td colspan="6" class="empty-state">Chưa có món đang bán để thiết lập định mức.</td></tr>
-          <tr v-for="item in recipes" :key="item.MaMon">
+          <tr v-for="item in visibleRows" :key="item.MaMon">
             <td><strong>{{ item.TenMon }}</strong></td><td>{{ item.TenDM }}</td><td>{{ item.NoiCheBien === 'Bep' ? 'Bếp' : 'Bar' }}</td><td>{{ item.ingredients?.length || 0 }}</td>
             <td>{{ item.ingredients?.map(line => `${line.TenNL}: ${quantity(line.DinhLuong)} ${line.DonViTinh}`).join(' · ') || 'Chưa thiết lập' }}</td>
             <td><button class="text-btn" @click="openRecipe(item)">Thiết lập</button></td>
           </tr>
         </tbody>
       </table></div>
+      <PaginationBar v-if="activeList.length > PAGE_SIZE" v-model:page="page" :total="activeList.length" />
     </section>
   </template>
 
@@ -860,13 +892,15 @@ async function saveRecipe() {
       <h3 class="history-title">Đơn đặt hàng</h3>
       <div class="table-wrap"><table><thead><tr><th>Mã PO</th><th>Ngày lập</th><th>Cơ sở</th><th>Trạng thái</th></tr></thead><tbody>
         <tr v-if="!supplierHistory?.purchaseOrders?.length"><td colspan="4" class="empty-state">Chưa có đơn đặt hàng.</td></tr>
-        <tr v-for="po in supplierHistory?.purchaseOrders || []" :key="po.MaPO"><td>#PO-{{ po.MaPO }}</td><td>{{ dateTime(po.NgayLap) }}</td><td>{{ po.TenCS }}</td><td>{{ poStatus(po.TrangThai) }}</td></tr>
+        <tr v-for="po in historyPO" :key="po.MaPO"><td>#PO-{{ po.MaPO }}</td><td>{{ dateTime(po.NgayLap) }}</td><td>{{ po.TenCS }}</td><td>{{ poStatus(po.TrangThai) }}</td></tr>
       </tbody></table></div>
+      <PaginationBar v-if="poTotal > PAGE_SIZE" v-model:page="poPage" :total="poTotal" />
       <h3 class="history-title">Phiếu nhập kho</h3>
       <div class="table-wrap"><table><thead><tr><th>Mã phiếu</th><th>Ngày nhập</th><th>PO</th><th>Cơ sở</th><th>Trạng thái</th></tr></thead><tbody>
         <tr v-if="!supplierHistory?.receipts?.length"><td colspan="5" class="empty-state">Chưa có phiếu nhập.</td></tr>
-        <tr v-for="receipt in supplierHistory?.receipts || []" :key="receipt.MaPN"><td>#PN-{{ receipt.MaPN }}</td><td>{{ dateTime(receipt.NgayNhap) }}</td><td>{{ receipt.MaPO ? `#PO-${receipt.MaPO}` : 'Không có PO' }}</td><td>{{ receipt.TenCS }}</td><td>{{ docStatus(receipt.TrangThai) }}</td></tr>
+        <tr v-for="receipt in historyReceipts" :key="receipt.MaPN"><td>#PN-{{ receipt.MaPN }}</td><td>{{ dateTime(receipt.NgayNhap) }}</td><td>{{ receipt.MaPO ? `#PO-${receipt.MaPO}` : 'Không có PO' }}</td><td>{{ receipt.TenCS }}</td><td>{{ docStatus(receipt.TrangThai) }}</td></tr>
       </tbody></table></div>
+      <PaginationBar v-if="receiptTotal > PAGE_SIZE" v-model:page="receiptPage" :total="receiptTotal" />
       <div class="modal-actions"><button type="button" class="secondary-btn" @click="modal = ''">Đóng</button></div>
     </section>
 

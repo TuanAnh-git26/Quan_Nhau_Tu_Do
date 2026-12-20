@@ -1,5 +1,6 @@
 
 <script setup>
+import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
 import PaginationBar from '../components/PaginationBar.vue'
@@ -22,7 +23,7 @@ const search = ref('')
 const statusFilter = ref('')
 
 const currentPage = ref(1)
-const pageSize = ref(10)
+const pageSize = PAGE_SIZE
 
 function emptyForm() {
   return {
@@ -96,11 +97,11 @@ const filteredCategories = computed(() => {
 // ================================
 
 const paginatedCategories = computed(() => {
-  const start = (currentPage.value - 1) * pageSize.value
+  const start = (currentPage.value - 1) * pageSize
 
   return filteredCategories.value.slice(
     start,
-    start + pageSize.value
+    start + pageSize
   )
 })
 
@@ -111,7 +112,7 @@ watch([search, statusFilter], () => {
 watch(filteredCategories, () => {
   const lastPage = Math.max(
     1,
-    Math.ceil(filteredCategories.value.length / pageSize.value)
+    Math.ceil(filteredCategories.value.length / pageSize)
   )
 
   if (currentPage.value > lastPage) {
@@ -470,7 +471,6 @@ onMounted(load)
       <PaginationBar
         v-if="filteredCategories.length"
         v-model:page="currentPage"
-        v-model:page-size="pageSize"
         :total="filteredCategories.length"
       />
     </div>

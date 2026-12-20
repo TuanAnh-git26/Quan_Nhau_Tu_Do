@@ -1,4 +1,5 @@
 <script setup>
+import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref } from 'vue'
 import api from '../services/api'
 
@@ -16,14 +17,14 @@ const transitions = {
 }
 const branches = ref([]), tables = ref([]), branchId = ref('')
 const statusFilter = ref(''), q = ref(''), rows = ref([])
-const page = ref(1), lastPage = ref(1), total = ref(0), perPage = ref(10)
+const page = ref(1), lastPage = ref(1), total = ref(0), perPage = PAGE_SIZE
 const loading = ref(false), saving = ref(false), error = ref(''), success = ref('')
 const createOpen = ref(false), editOpen = ref(false), current = ref(null)
 const createForm = ref({ MaBan: '', MoTa: '' }), resolution = ref('')
 const canResolve = computed(() => ['Giam sat', 'Quan tri he thong'].includes(props.user?.TenVaiTro))
 const branchName = computed(() => branches.value.find(x => String(x.MaCS) === branchId.value)?.TenCS || 'Chưa chọn cơ sở')
-const first = computed(() => total.value ? (page.value - 1) * perPage.value + 1 : 0)
-const last = computed(() => Math.min(page.value * perPage.value, total.value))
+const first = computed(() => total.value ? (page.value - 1) * perPage + 1 : 0)
+const last = computed(() => Math.min(page.value * perPage, total.value))
 const message = e => Object.values(e?.response?.data?.errors || {}).flat().join(' ') || e?.response?.data?.message || e?.message || 'Không thể xử lý yêu cầu.'
 const dateTime = value => {
   if (!value) return '—'
@@ -46,10 +47,11 @@ async function changeBranch() {
   if (!branchId.value) return
   page.value = 1
   try {
-    const response = await api.get('/tables', { params: { MaCS: Number(branchId.value) } })
+    const [response] = await Promise.all([
+      api.get('/tables', { params: { MaCS: Number(branchId.value) } }), loadRows()
+    ])
     const payload = response.data?.data || response.data
     tables.value = Array.isArray(payload) ? payload : payload?.data || []
-    await loadRows()
   } catch (e) { error.value = message(e) }
 }
 async function loadRows() {
@@ -59,7 +61,7 @@ async function loadRows() {
   try {
     const response = await api.get('/complaints', { params: {
       MaCS: Number(branchId.value), TrangThai: statusFilter.value || undefined,
-      q: q.value.trim() || undefined, page: page.value, per_page: perPage.value,
+      q: q.value.trim() || undefined, page: page.value, per_page: perPage,
     } })
     const paginator = response.data?.data || response.data
     rows.value = Array.isArray(paginator) ? paginator : paginator?.data || []
@@ -127,7 +129,6 @@ onMounted(initialize)
         </table>
       </div>
       <footer class="paging"><span>Hiển thị {{ first }}–{{ last }} / {{ total }} phiếu</span><div>
-        <select v-model.number="perPage" @change="applyFilter"><option :value="10">10 dòng</option><option :value="20">20 dòng</option><option :value="50">50 dòng</option></select>
         <button class="btn small" :disabled="page <= 1" @click="goPage(page-1)">Trước</button><strong>{{ page }}/{{ lastPage }}</strong>
         <button class="btn small" :disabled="page >= lastPage" @click="goPage(page+1)">Sau</button>
       </div></footer>

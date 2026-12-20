@@ -1,4 +1,5 @@
 <script setup>
+import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
 
@@ -19,7 +20,7 @@ const editingAreaId = ref(null)
 const editingTableId = ref(null)
 const areaPage = ref(1)
 const tablePage = ref(1)
-const pageSize = ref(8)
+const pageSize = PAGE_SIZE
 
 const emptyArea = () => ({ TenKV: '', MaCS: '', TrangThai: 'Dang hoat dong' })
 const emptyTable = () => ({ SoBan: '', SoCho: 4, MaKV: '', TrangThai: 'Trong' })
@@ -34,10 +35,10 @@ const filteredTables = computed(() => tables.value.filter(x => {
   const matchesStatus = !statusFilter.value || x.TrangThai === statusFilter.value
   return matchesSearch && matchesArea && matchesStatus
 }).sort((a, b) => Number(a.MaBan) - Number(b.MaBan)))
-const areaPageCount = computed(() => Math.max(1, Math.ceil(areas.value.length / pageSize.value)))
-const tablePageCount = computed(() => Math.max(1, Math.ceil(filteredTables.value.length / pageSize.value)))
-const paginatedAreas = computed(() => areas.value.slice((areaPage.value - 1) * pageSize.value, areaPage.value * pageSize.value))
-const paginatedTables = computed(() => filteredTables.value.slice((tablePage.value - 1) * pageSize.value, tablePage.value * pageSize.value))
+const areaPageCount = computed(() => Math.max(1, Math.ceil(areas.value.length / pageSize)))
+const tablePageCount = computed(() => Math.max(1, Math.ceil(filteredTables.value.length / pageSize)))
+const paginatedAreas = computed(() => areas.value.slice((areaPage.value - 1) * pageSize, areaPage.value * pageSize))
+const paginatedTables = computed(() => filteredTables.value.slice((tablePage.value - 1) * pageSize, tablePage.value * pageSize))
 
 function statusLabel(value) {
   return ({
@@ -175,7 +176,8 @@ async function disableTable(item) {
   }
 }
 
-watch(selectedBranch, async () => {
+watch(selectedBranch, async (_, previous) => {
+  if (!previous) return
   selectedArea.value = ''
   areaPage.value = 1
   tablePage.value = 1
@@ -184,8 +186,8 @@ watch(selectedBranch, async () => {
   }
 })
 watch([search, statusFilter, selectedArea], () => { tablePage.value = 1 })
-watch([areas, pageSize], () => { areaPage.value = Math.min(areaPage.value, areaPageCount.value) })
-watch([filteredTables, pageSize], () => { tablePage.value = Math.min(tablePage.value, tablePageCount.value) })
+watch([areas], () => { areaPage.value = Math.min(areaPage.value, areaPageCount.value) })
+watch([filteredTables], () => { tablePage.value = Math.min(tablePage.value, tablePageCount.value) })
 onMounted(loadAll)
 </script>
 
@@ -254,7 +256,7 @@ onMounted(loadAll)
     </div>
     <div class="dining-pagination" v-if="areas.length">
       <span>Trang {{ areaPage }} / {{ areaPageCount }}</span>
-      <div><select v-model.number="pageSize"><option :value="5">5 / trang</option><option :value="8">8 / trang</option><option :value="15">15 / trang</option></select><button :disabled="areaPage <= 1" @click="areaPage--">Trước</button><button :disabled="areaPage >= areaPageCount" @click="areaPage++">Sau</button></div>
+      <div><button :disabled="areaPage <= 1" @click="areaPage--">Trước</button><button :disabled="areaPage >= areaPageCount" @click="areaPage++">Sau</button></div>
     </div>
   </section>
 
@@ -279,7 +281,7 @@ onMounted(loadAll)
     </div>
     <div class="dining-pagination" v-if="filteredTables.length">
       <span>Trang {{ tablePage }} / {{ tablePageCount }}</span>
-      <div><select v-model.number="pageSize"><option :value="5">5 / trang</option><option :value="8">8 / trang</option><option :value="15">15 / trang</option></select><button :disabled="tablePage <= 1" @click="tablePage--">Trước</button><button :disabled="tablePage >= tablePageCount" @click="tablePage++">Sau</button></div>
+      <div><button :disabled="tablePage <= 1" @click="tablePage--">Trước</button><button :disabled="tablePage >= tablePageCount" @click="tablePage++">Sau</button></div>
     </div>
   </section>
 

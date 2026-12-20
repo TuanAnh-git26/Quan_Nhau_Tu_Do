@@ -1,5 +1,6 @@
 
 <script setup>
+import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
 import PaginationBar from '../components/PaginationBar.vue'
@@ -27,7 +28,7 @@ const modalOpen = ref(false)
 const editingId = ref(null)
 
 const currentPage = ref(1)
-const pageSize = ref(10)
+const pageSize = PAGE_SIZE
 
 function emptyForm() {
   return {
@@ -77,18 +78,18 @@ const activeCount = computed(() =>
 // ================================
 
 const paginatedItems = computed(() => {
-  const start = (currentPage.value - 1) * pageSize.value
+  const start = (currentPage.value - 1) * pageSize
 
   return filteredItems.value.slice(
     start,
-    start + pageSize.value
+    start + pageSize
   )
 })
 
 watch(filteredItems, () => {
   const lastPage = Math.max(
     1,
-    Math.ceil(filteredItems.value.length / pageSize.value)
+    Math.ceil(filteredItems.value.length / pageSize)
   )
 
   if (currentPage.value > lastPage) {
@@ -138,7 +139,9 @@ async function loadBase() {
 // TẢI THỰC ĐƠN
 // ================================
 
+let itemRequest = 0
 async function loadItems() {
+  const id = ++itemRequest
   if (!selectedBranch.value) {
     items.value = []
     return
@@ -168,15 +171,17 @@ async function loadItems() {
       params
     })
 
+    if (id !== itemRequest) return
     items.value = normalizeList(response.data)
       .sort((a, b) => Number(a.MaMon) - Number(b.MaMon))
 
   } catch (e) {
+    if (id !== itemRequest) return
     error.value =
       e.response?.data?.message ||
       'Không tải được danh sách món. Vui lòng thử lại.'
   } finally {
-    loading.value = false
+    if (id === itemRequest) loading.value = false
   }
 }
 
@@ -189,13 +194,12 @@ function handleBranchChange() {
   loadItems()
 }
 
-watch(
-  [search, categoryFilter, statusFilter],
-  () => {
-    currentPage.value = 1
-    loadItems()
-  }
-)
+watch([search, categoryFilter, statusFilter], ([term], [previous], onCleanup) => {
+  currentPage.value = 1
+  if (term === previous) return loadItems()
+  const timer = setTimeout(loadItems, 200)
+  onCleanup(() => clearTimeout(timer))
+})
 
 // ================================
 // THÊM MÓN
@@ -629,7 +633,6 @@ onMounted(async () => {
       <PaginationBar
         v-if="filteredItems.length"
         v-model:page="currentPage"
-        v-model:page-size="pageSize"
         :total="filteredItems.length"
       />
     </div>

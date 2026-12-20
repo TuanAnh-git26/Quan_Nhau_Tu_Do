@@ -1,4 +1,6 @@
 <script setup>
+import PaginationBar from '../components/PaginationBar.vue'
+import { PAGE_SIZE, usePagedRows } from '../services/paging'
 import { useLive } from '../services/live'
 import { submit, pending } from '../services/outbox'
 const props = defineProps({ user: {type: Object, required: true} })
@@ -42,6 +44,13 @@ const menuItems = ref([])
 const orders = ref([])
 const selectedBranch = ref('')
 const selectedTable = ref('')
+const selectableTables = computed(() => tables.value.filter(x => x.TrangThai !== 'Ngung su dung'))
+const { page: tablePage, rows: visibleTables } = usePagedRows(selectableTables)
+const { page: readyPage, rows: visibleReady } = usePagedRows(ready)
+watch(selectedTable, value => {
+  const index = selectableTables.value.findIndex(t => String(t.MaBan) === value)
+  if (index >= 0) tablePage.value = Math.floor(index / PAGE_SIZE) + 1
+})
 const selectedEmployee = ref(String(props.user.MaNV || ''))
 const selectedOrderId = ref(null)
 const order = ref(null)
@@ -56,9 +65,9 @@ const employeeModal = ref(false)
 const employeeName = ref('')
 const employeePhone = ref('')
 const currentPage = ref(1)
-const pageSize = ref(8)
+const pageSize = PAGE_SIZE
 const menuPage = ref(1)
-const menuPageSize = ref(8)
+const menuPageSize = PAGE_SIZE
 const addQuantity = ref(1)
 const addNote = ref('')
 
@@ -71,8 +80,8 @@ const availableMenu = computed(() => {
     return available && categoryMatch && searchMatch
   }).sort((a, b) => Number(a.MaMon) - Number(b.MaMon))
 })
-const menuPageCount = computed(() => Math.max(1, Math.ceil(availableMenu.value.length / menuPageSize.value)))
-const paginatedMenu = computed(() => availableMenu.value.slice((menuPage.value - 1) * menuPageSize.value, menuPage.value * menuPageSize.value))
+const menuPageCount = computed(() => Math.max(1, Math.ceil(availableMenu.value.length / menuPageSize)))
+const paginatedMenu = computed(() => availableMenu.value.slice((menuPage.value - 1) * menuPageSize, menuPage.value * menuPageSize))
 const filteredOrders = computed(() => {
   const key = orderSearch.value.trim().toLocaleLowerCase('vi-VN')
   return orders.value.filter(x => (!orderState.value || x.TrangThai === orderState.value)
@@ -80,8 +89,8 @@ const filteredOrders = computed(() => {
       && (!toDay.value || x.ThoiGianTao.slice(0,10) <= toDay.value)).filter(x => !key || `${x.MaOrder} ${x.SoBan} ${x.TenKV} ${x.NhanVienPhuTrach}`.toLocaleLowerCase('vi-VN').includes(key))
     .sort((a, b) => Number(b.MaOrder) - Number(a.MaOrder))
 })
-const orderPageCount = computed(() => Math.max(1, Math.ceil(filteredOrders.value.length / pageSize.value)))
-const paginatedOrders = computed(() => filteredOrders.value.slice((currentPage.value - 1) * pageSize.value, currentPage.value * pageSize.value))
+const orderPageCount = computed(() => Math.max(1, Math.ceil(filteredOrders.value.length / pageSize)))
+const paginatedOrders = computed(() => filteredOrders.value.slice((currentPage.value - 1) * pageSize, currentPage.value * pageSize))
 const categories = computed(() => {
   const map = new Map()
   menuItems.value.forEach(x => map.set(String(x.MaDM), { MaDM: x.MaDM, TenDM: x.TenDM }))
@@ -117,22 +126,20 @@ async function loadBranchData() {
     tables.value = []; employees.value = []; supervisors.value = []; menuItems.value = []; orders.value = []
     return
   }
-  const [t, e, m, o] = await Promise.all([
+  const [t, e, m, o, supervisorRes] = await Promise.all([
     api.get('/tables', { params: { MaCS: selectedBranch.value } }),
     api.get('/employees', { params: { MaCS: selectedBranch.value } }),
     api.get('/menu-items', { params: { MaCS: selectedBranch.value } }),
-    api.get('/orders', { params: { MaCS: selectedBranch.value } })
+    api.get('/orders', { params: { MaCS: selectedBranch.value } }),
+    api.get('/orders/supervisors', { params: { MaCS: selectedBranch.value } }),
+    loadReady()
   ])
   tables.value = (Array.isArray(t.data) ? t.data : []).sort((a, b) => Number(a.MaBan) - Number(b.MaBan))
   employees.value = Array.isArray(e.data) ? e.data : []
   // Chỉ lấy tên/mã và chức danh Giám sát ở cơ sở đang chọn.
-  const supervisorRes = await api.get('/orders/supervisors', {
-    params: { MaCS: selectedBranch.value }
-  })
   supervisors.value = Array.isArray(supervisorRes.data) ? supervisorRes.data : []
   menuItems.value = Array.isArray(m.data) ? m.data : []
   orders.value = Array.isArray(o.data) ? o.data : []
-  await loadReady()
   if (selectedEmployee.value && !employees.value.some(x => String(x.MaNV) === String(selectedEmployee.value))) selectedEmployee.value = ''
   if (!selectedEmployee.value && employees.value.length) selectedEmployee.value = String(employees.value[0].MaNV)
 }
@@ -349,6 +356,7 @@ async function createQuickEmployee() {
 }
 
 watch(selectedBranch, async () => {
+  tablePage.value = readyPage.value = 1
   selectedTable.value = ''
   selectedOrderId.value = null
   order.value = null
@@ -356,18 +364,19 @@ watch(selectedBranch, async () => {
   currentPage.value = 1
   try { await loadBranchData() } catch (e) { error.value = readError(e, 'Không thể tải dữ liệu cơ sở.') }
 })
-watch([menuSearch, categoryFilter, menuPageSize], () => { menuPage.value = 1 })
-watch([orderSearch, pageSize], () => { currentPage.value = 1 })
-watch([availableMenu, menuPageSize], () => { menuPage.value = Math.min(menuPage.value, menuPageCount.value) })
-watch([filteredOrders, pageSize], () => { currentPage.value = Math.min(currentPage.value, orderPageCount.value) })
+watch([menuSearch, categoryFilter], () => { menuPage.value = 1 })
+watch([orderSearch, fromDay, toDay, orderState], () => { currentPage.value = 1 })
+watch([availableMenu], () => { menuPage.value = Math.min(menuPage.value, menuPageCount.value) })
+watch([filteredOrders], () => { currentPage.value = Math.min(currentPage.value, orderPageCount.value) })
 onMounted(loadInitial)
 </script>
 
 <template>
   <div class="ui-view ui-view--orders">
-  <div v-for="item in ready" :key="item.MaTB" class="alert success" role="status">
+  <div v-for="item in visibleReady" :key="item.MaTB" class="alert success" role="status">
     {{ item.NoiDung }} <button class="text-btn" @click="markReady(item)">Đã đọc</button>
   </div>
+  <PaginationBar v-if="ready.length > PAGE_SIZE" v-model:page="readyPage" :total="ready.length" />
   <div class="page-heading">
     <div><p class="eyebrow">ĐIỀU HÀNH PHỤC VỤ</p><h1>Order / POS</h1><p class="muted">Lập order theo bàn, ghi nhận món gọi và chuyển yêu cầu đến Bếp hoặc quầy pha chế.</p></div>
     <div class="page-heading-actions"><button class="secondary-btn" :disabled="loading" @click="refreshAll">↻ Làm mới dữ liệu</button></div>
@@ -378,7 +387,7 @@ onMounted(loadInitial)
   <section class="panel pos-filters">
     <div class="filter-field"><label>Cơ sở</label><select v-model="selectedBranch"><option v-for="b in branches" :key="b.MaCS" :value="String(b.MaCS)">{{ b.TenCS }}</option></select></div>
     <div class="filter-field"><label>Nhân viên lập order</label><select v-model="selectedEmployee"><option value="">Chọn nhân viên</option><option v-for="e in employees" :key="e.MaNV" :value="String(e.MaNV)">{{ e.HoTen }} · #{{ e.MaNV }}</option></select></div>
-    <div class="filter-field"><label>Bàn đang thao tác</label><select v-model="selectedTable"><option value="">Chọn bàn</option><option v-for="t in tables.filter(x => x.TrangThai !== 'Ngung su dung')" :key="t.MaBan" :value="String(t.MaBan)">{{ t.SoBan }} · {{ t.TenKV }}</option></select></div>
+    <div class="filter-field"><label>Bàn đang thao tác</label><select v-model="selectedTable"><option value="">Chọn bàn</option><option v-for="t in selectableTables" :key="t.MaBan" :value="String(t.MaBan)">{{ t.SoBan }} · {{ t.TenKV }}</option></select></div>
     <div class="filter-field"><label>&nbsp;</label><button class="primary-btn" :disabled="saving || !selectedTable || !selectedEmployee" @click="createOrOpenOrder">＋ Mở order cho bàn</button></div>
   </section>
   <div v-if="!employees.length && selectedBranch" class="alert error employee-warning">Cơ sở chưa có nhân viên phụ trách order. <button class="secondary-btn" @click="employeeModal = true">＋ Tạo nhân viên phụ trách</button></div>
@@ -387,10 +396,11 @@ onMounted(loadInitial)
     <div class="panel-heading"><div><h2>Sơ đồ bàn</h2><p class="panel-subtitle">Chọn bàn cần lập order. Bàn đang phục vụ có thể mở order đang hoạt động.</p></div><span class="result-count">{{ tables.length }} bàn</span></div>
     <div v-if="!tables.length" class="empty-state">Cơ sở chưa có bàn. Hãy tạo khu vực và bàn trước.</div>
     <div v-else class="pos-table-grid">
-      <button v-for="t in tables.filter(x => x.TrangThai !== 'Ngung su dung')" :key="t.MaBan" class="pos-table-card" :class="[{ selected: selectedTable === String(t.MaBan) }, t.TrangThai === 'Dang phuc vu' ? 'serving' : t.TrangThai === 'Dang giu cho' ? 'reserved' : 'free']" @click="selectedTable = String(t.MaBan)">
+      <button v-for="t in visibleTables" :key="t.MaBan" class="pos-table-card" :class="[{ selected: selectedTable === String(t.MaBan) }, t.TrangThai === 'Dang phuc vu' ? 'serving' : t.TrangThai === 'Dang giu cho' ? 'reserved' : 'free']" @click="selectedTable = String(t.MaBan)">
         <span class="pos-table-number">{{ t.SoBan }}</span><span class="pos-table-area">{{ t.TenKV }} · {{ t.SoCho }} chỗ</span><span class="pos-table-status">{{ tableStatusText(t.TrangThai) }}</span>
       </button>
     </div>
+    <PaginationBar v-if="selectableTables.length > PAGE_SIZE" v-model:page="tablePage" :total="selectableTables.length" />
   </section>
 
   <div class="pos-workspace">
@@ -401,7 +411,7 @@ onMounted(loadInitial)
       <div v-else class="pos-menu-grid">
         <article v-for="m in paginatedMenu" :key="m.MaMon" class="pos-menu-card"><div class="pos-menu-icon">{{ (m.TenMon || 'M').slice(0,1) }}</div><div class="pos-menu-info"><small>#{{ m.MaMon }} · {{ m.TenDM }}</small><strong>{{ m.TenMon }}</strong><span>{{ money(m.DonGia) }} / {{ m.DonViTinh }}</span></div><button class="add-menu-btn" :disabled="!orderCanAdd || saving" @click="addMenuItem(m)">＋</button></article>
       </div>
-      <div v-if="availableMenu.length" class="pos-pagination"><span>Trang {{ menuPage }} / {{ menuPageCount }}</span><div><select v-model.number="menuPageSize"><option :value="8">8 / trang</option><option :value="16">16 / trang</option><option :value="24">24 / trang</option></select><button :disabled="menuPage <= 1" @click="menuPage--">Trước</button><button :disabled="menuPage >= menuPageCount" @click="menuPage++">Sau</button></div></div>
+      <div v-if="availableMenu.length" class="pos-pagination"><span>Trang {{ menuPage }} / {{ menuPageCount }}</span><div><button :disabled="menuPage <= 1" @click="menuPage--">Trước</button><button :disabled="menuPage >= menuPageCount" @click="menuPage++">Sau</button></div></div>
       <div class="add-note-row"><label>Số lượng mặc định<input v-model.number="addQuantity" type="number" min="1" max="999" /></label><label>Ghi chú món<input v-model="addNote" placeholder="Ví dụ: không cay, ít đá..." /></label></div>
       <p class="form-hint">Chọn dấu ＋ trên món để thêm vào order đang mở. Giá món được lấy từ cơ sở dữ liệu, không nhập từ trình duyệt.</p>
     </section>
@@ -435,7 +445,7 @@ onMounted(loadInitial)
       <tr v-if="!paginatedOrders.length"><td colspan="9" class="empty-state">Chưa có order đang hoạt động.</td></tr>
       <tr v-for="o in paginatedOrders" :key="o.MaOrder"><td class="code-cell">#{{ o.MaOrder }}</td><td><strong>{{ o.SoBan }}</strong></td><td>{{ o.TenKV }}</td><td>{{ o.NhanVienPhuTrach }}</td><td>{{ dateText(o.ThoiGianTao) }}</td><td>{{ o.TongSoLuong || 0 }}</td><td class="price-cell">{{ money(o.TamTinh) }}</td><td><span class="tag" :class="statusClass(o.TrangThai)">{{ statusText(o.TrangThai) }}</span></td><td><button class="text-btn" @click="openOrder(o)">Chi tiết</button></td></tr>
     </tbody></table></div>
-    <div v-if="filteredOrders.length" class="pos-pagination"><span>Trang {{ currentPage }} / {{ orderPageCount }}</span><div><select v-model.number="pageSize"><option :value="5">5 / trang</option><option :value="8">8 / trang</option><option :value="15">15 / trang</option></select><button :disabled="currentPage <= 1" @click="currentPage--">Trước</button><button :disabled="currentPage >= orderPageCount" @click="currentPage++">Sau</button></div></div>
+    <div v-if="filteredOrders.length" class="pos-pagination"><span>Trang {{ currentPage }} / {{ orderPageCount }}</span><div><button :disabled="currentPage <= 1" @click="currentPage--">Trước</button><button :disabled="currentPage >= orderPageCount" @click="currentPage++">Sau</button></div></div>
   </section>
 
   <div v-if="supervisorModal" class="modal-backdrop" @click.self="supervisorModal = false">

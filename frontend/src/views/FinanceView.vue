@@ -1,4 +1,6 @@
 <script setup>
+import { useSection } from '../services/navigation'
+import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref } from 'vue'
 import api from '../services/api'
 import '../styles/qntd-modules.css'
@@ -14,7 +16,7 @@ const allTabs = [
   { id: 'reconciliation', label: 'Đối soát ca', uc: 'UC7.2' },
 ]
 const tabs = computed(() => allTabs.filter(t => can(t.uc)))
-const tab = ref(tabs.value[0]?.id || 'overview')
+const tab = useSection('finance', tabs.value.map(t => t.id))
 const branches = ref([])
 const employees = ref([])
 const branch = ref(String(props.user.MaCS || ''))
@@ -25,7 +27,7 @@ const to = ref(currentDate)
 const rows = ref([])
 const stats = ref({})
 const page = ref(1)
-const pageSize = ref(10)
+const pageSize = PAGE_SIZE
 const total = ref(0)
 const modal = ref(false)
 const editId = ref(null)
@@ -51,7 +53,7 @@ const fields = computed(() => ({
   promotions: [['TenKM', 'Tên chương trình', 'text'], ['HinhThuc', 'Hình thức', 'list', ['Phan tram', 'So tien']], ['GiaTri', 'Giá trị', 'number'], ['NgayBD', 'Bắt đầu', 'date'], ['NgayKT', 'Kết thúc', 'date'], ['NganSach', 'Ngân sách', 'number']],
   budgets: [['TenKH', 'Kế hoạch', 'text'], ['KyKeHoach', 'Kỳ kế hoạch', 'text'], ['SoTien', 'Số tiền', 'number']],
 })[tab.value] || [])
-const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
 const needsEmployee = computed(() => ['vouchers', 'budgets'].includes(tab.value))
 const mayCreate = computed(() => ['vouchers', 'promotions', 'budgets'].includes(tab.value))
 function format(k, v) {
@@ -88,11 +90,11 @@ async function load() {
         vouchers: '/finance/vouchers', promotions: '/finance/promotions', budgets: '/finance/budgets',
         performance: '/finance/promotion-performance', reconciliation: '/finance/reconciliation',
       }
-      const params = { page: page.value, per_page: pageSize.value, MaCS: branch.value }
+      const params = { page: page.value, per_page: pageSize, MaCS: branch.value }
       if (['reconciliation', 'vouchers'].includes(tab.value)) { params.from = from.value; params.to = to.value }
       const { data } = await api.get(endpoints[tab.value], { params })
       if (id === requestSequence) {
-        rows.value = Array.isArray(data) ? data.slice((page.value - 1) * pageSize.value, page.value * pageSize.value) : data?.data || []
+        rows.value = Array.isArray(data) ? data.slice((page.value - 1) * pageSize, page.value * pageSize) : data?.data || []
         total.value = Array.isArray(data) ? data.length : data?.total || 0
       }
     }
@@ -157,7 +159,6 @@ async function transition(row, state) {
   } catch (e) { error.value = err(e) } finally { busy.value = false }
 }
 function changePage(next) { page.value = next; void load() }
-function changeSize() { page.value = 1; void load() }
 onMounted(init)
 </script>
 
@@ -197,7 +198,7 @@ onMounted(init)
             </div></td></tr><tr v-if="!rows.length"><td :colspan="columns.length + 1" class="p-8 text-center text-slate-500">{{ busy ? 'Đang tải...' : 'Không có dữ liệu.' }}</td></tr></tbody>
         </table></div>
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs"><span>Hiển thị {{ total ? (page - 1) * pageSize + 1 : 0 }}–{{ Math.min(page * pageSize, total) }} trong {{ total }} kết quả</span>
-          <div class="flex items-center gap-2"><select v-model.number="pageSize" class="w-auto rounded border p-2" @change="changeSize"><option :value="10">10 dòng</option><option :value="20">20 dòng</option><option :value="50">50 dòng</option></select><button :disabled="page <= 1" class="rounded border px-3 py-2 disabled:opacity-30" @click="changePage(page - 1)">‹</button><span>{{ page }}/{{ pageCount }}</span><button :disabled="page >= pageCount" class="rounded border px-3 py-2 disabled:opacity-30" @click="changePage(page + 1)">›</button></div>
+          <div class="flex items-center gap-2"><button :disabled="page <= 1" class="rounded border px-3 py-2 disabled:opacity-30" @click="changePage(page - 1)">‹</button><span>{{ page }}/{{ pageCount }}</span><button :disabled="page >= pageCount" class="rounded border px-3 py-2 disabled:opacity-30" @click="changePage(page + 1)">›</button></div>
         </div>
       </template>
     </section>

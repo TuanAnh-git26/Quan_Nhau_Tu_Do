@@ -1,5 +1,6 @@
 
 <script setup>
+import { PAGE_SIZE } from '../services/paging'
 import { computed, watch } from 'vue'
 
 const props = defineProps({
@@ -7,35 +8,20 @@ const props = defineProps({
     type: Number,
     default: 1
   },
-  pageSize: {
-    type: Number,
-    default: 10
-  },
   total: {
     type: Number,
     default: 0
   },
-  pageSizeOptions: {
-    type: Array,
-    default: () => [10, 20, 50, 100]
-  }
 })
 
-const emit = defineEmits([
-  'update:page',
-  'update:pageSize'
-])
+const emit = defineEmits(['update:page'])
 
 const totalCount = computed(() =>
   Math.max(0, Number(props.total) || 0)
 )
 
-const safePageSize = computed(() =>
-  Math.max(1, Number(props.pageSize) || 10)
-)
-
 const totalPages = computed(() =>
-  Math.max(1, Math.ceil(totalCount.value / safePageSize.value))
+  Math.max(1, Math.ceil(totalCount.value / PAGE_SIZE))
 )
 
 const currentPage = computed(() =>
@@ -48,27 +34,15 @@ const currentPage = computed(() =>
 const startItem = computed(() =>
   totalCount.value === 0
     ? 0
-    : (currentPage.value - 1) * safePageSize.value + 1
+    : (currentPage.value - 1) * PAGE_SIZE + 1
 )
 
 const endItem = computed(() =>
   Math.min(
-    currentPage.value * safePageSize.value,
+    currentPage.value * PAGE_SIZE,
     totalCount.value
   )
 )
-
-const pageSizes = computed(() => {
-  const options = props.pageSizeOptions
-    .map(Number)
-    .filter(value => Number.isFinite(value) && value > 0)
-
-  if (!options.includes(safePageSize.value)) {
-    options.push(safePageSize.value)
-  }
-
-  return [...new Set(options)].sort((a, b) => a - b)
-})
 
 const visiblePages = computed(() => {
   const total = totalPages.value
@@ -100,15 +74,8 @@ function goToPage(page) {
   }
 }
 
-function changePageSize(event) {
-  const size = Number(event.target.value)
-
-  emit('update:pageSize', size)
-  emit('update:page', 1)
-}
-
 watch(
-  [totalCount, safePageSize],
+  totalCount,
   () => {
     if (props.page > totalPages.value) {
       emit('update:page', totalPages.value)
@@ -175,19 +142,6 @@ watch(
         </button>
       </nav>
 
-      <!-- Số dòng mỗi trang -->
-      <label class="pagination-size">
-        <span>Số dòng</span>
-        <select
-          :value="safePageSize"
-          aria-label="Số dòng mỗi trang"
-          @change="changePageSize"
-        >
-          <option v-for="size in pageSizes" :key="size" :value="size">
-            {{ size }}
-          </option>
-        </select>
-      </label>
     </div>
   </div>
 </template>
@@ -226,42 +180,14 @@ watch(
   margin-left: auto;
 }
 
-.pagination-size {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  color: #718397;
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-}
 
-.pagination-size select.pagination-select {
-  width: auto;
-  min-width: 100px;
-  max-width: 125px;
-  min-height: 36px;
-  height: 36px;
-  padding: 6px 28px 6px 10px;
-  border: 1px solid #dce4ec;
-  border-radius: 7px;
-  background: #fff;
-  color: #38536a;
-  font-size: 12px;
-  outline: none;
-  box-shadow: none;
-}
 
-.pagination-size select.pagination-select:focus {
-  border-color: #8ba9c0;
-  box-shadow: 0 0 0 3px rgba(75,133,173,.09);
-}
 
 .pagination-nav {
   display: flex;
   align-items: center;
   gap: 5px;
+  flex-wrap: wrap;
 }
 
 .pagination-button {
@@ -318,26 +244,6 @@ watch(
     flex-wrap: wrap;
   }
 
-  .pagination-size {
-    flex-wrap: wrap;
-  }
-}
-.pagination-size {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #8492a1;
-  font-size: 12px;
-  white-space: nowrap;
 }
 
-.pagination-size select {
-  height: 32px;
-  padding: 0 8px;
-  border: 1px solid #dde3ea;
-  border-radius: 8px;
-  background: #fff;
-  color: #3b4857;
-  font-size: 12px;
-}
 </style>

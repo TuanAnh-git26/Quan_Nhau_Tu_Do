@@ -194,9 +194,25 @@ button:disabled { opacity: .53; cursor: not-allowed !important; }
 .app-shell .ui-view .department-switch { background:#e8eef3; border-radius:13px; padding:5px; margin:0; }
 .app-shell .ui-view .department-switch button { min-height:42px; font-size:13px; }
 .app-shell .ui-view .department-switch button.active { background:var(--ui-primary); }
-.app-shell .ui-view .kitchen-toolbar { margin:0; }
-.app-shell .ui-view .kitchen-search { min-height:44px; width:min(100%,350px); border-color:#bdcdd8; }
-.app-shell .ui-view .kitchen-search input { min-height:36px; border:0; box-shadow:none; }
+.app-shell .ui-view .kitchen-toolbar { margin:16px 0; align-items:center; flex-wrap:wrap; }
+.app-shell .ui-view .kitchen-filters { display:flex; flex:1 1 620px; justify-content:flex-end; min-width:0; flex-wrap:wrap; }
+.app-shell .ui-view .kitchen-filters > select { width:auto; max-width:100%; min-width:0; }
+.app-shell .ui-view .kitchen-filters .kitchen-search { flex:0 1 350px; width:100%; min-width:0; height:44px; border-color:#bdcdd8; }
+.app-shell .ui-view .kitchen-filters .kitchen-search input[type=search],
+.app-shell .ui-view .kitchen-filters .kitchen-search input[type=search]:focus {
+  flex:1 1 0%; width:0; min-width:0; min-height:0; height:100%; padding:0; margin:0;
+  outline:none; border:0; box-shadow:none; background:transparent;
+}
+.app-shell .ui-view .kitchen-search:focus-within { border-color:var(--ui-primary); box-shadow:0 0 0 3px #22567522; }
+.app-shell .ui-view :is(.cashier-filters,.order-search-row) { display:flex; flex-wrap:wrap; gap:8px; max-width:none; }
+.app-shell .ui-view :is(.cashier-filters,.order-search-row) :is(input,select) { flex:1 1 156px; min-width:0; }
+.app-shell .ui-view :is(.cashier-filters,.order-search-row) input:not([type=date]) { flex-basis:210px; }
+.app-shell .ui-view :is(.filter-field,.filters label,.reservation-toolbar > *,.menu-picker-tools > *) { min-width:0; }
+@media(max-width:700px) {
+  .app-shell .ui-view .kitchen-toolbar { align-items:stretch; flex-direction:column; }
+  .app-shell .ui-view .kitchen-filters { flex:auto; }
+  .app-shell .ui-view .kitchen-filters > select, .app-shell .ui-view .kitchen-filters .kitchen-search { flex:1 1 100%; }
+}
 .app-shell .ui-view .kitchen-board { gap:16px; }
 .app-shell .ui-view .board-column { border-radius:15px; padding:15px; background:#eef3f7; border-color:#dae5ec; }
 .app-shell .ui-view .column-header h3 { font-size:13px; }

@@ -1,4 +1,6 @@
 <script setup>
+import { useSection } from '../services/navigation'
+import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
 import '../styles/qntd-modules.css'
@@ -12,8 +14,8 @@ const tabs = computed(() => [
   ...(has('UC8.5') ? [{id:'tickets',name:'Hỗ trợ'}] : []),
   {id:'password',name:'Đổi mật khẩu'}
 ])
-const tab=ref('password'), roles=ref([]), rows=ref([]), branches=ref([]), employees=ref([])
-const page=ref(1), perPage=ref(10), total=ref(0), query=ref(''), error=ref(''), notice=ref(''), busy=ref(false)
+const tab=useSection('system', tabs.value.map(t => t.id)), roles=ref([]), rows=ref([]), branches=ref([]), employees=ref([])
+const page=ref(1), perPage=PAGE_SIZE, total=ref(0), query=ref(''), error=ref(''), notice=ref(''), busy=ref(false)
 const chosenRole=ref(''), roleRights=ref([]), modal=ref(false), form=ref({})
 const allUcs = [
   ['UC1.1','Quản lý đặt bàn trước'],['UC1.2','Quản lý sơ đồ khu vực và bàn'],['UC1.3','Theo dõi và cập nhật trạng thái bàn'],
@@ -30,40 +32,44 @@ const columns = computed(() => ({
   audit:[['MaNK','Mã'],['ThoiGian','Thời gian'],['TenDangNhap','Tài khoản'],['HanhDong','Hành động'],['DoiTuong','Đối tượng'],['NoiDungThayDoi','Nội dung']],
   tickets:[['MaTicket','Mã'],['MoTaSuCo','Mô tả'],['MucUuTien','Ưu tiên'],['NguoiGui','Người gửi'],['NguoiXuLy','Người xử lý'],['TrangThai','Trạng thái']]
 })[tab.value] || [])
-const pages=computed(()=>Math.max(1,Math.ceil(total.value/perPage.value)))
+const pages=computed(()=>Math.max(1,Math.ceil(total.value/perPage)))
 const err=e=>Object.values(e?.response?.data?.errors||{}).flat().join(' ')||e?.response?.data?.message||e?.message||'Không thực hiện được thao tác.'
 const unwrap = value => Array.isArray(value) ? value : Array.isArray(value?.data) ? value.data : Array.isArray(value?.data?.data) ? value.data.data : []
 const rowsCount = value => Number(value?.total ?? value?.data?.total ?? unwrap(value).length)
 const apiNote = ref('')
 const status=v=>({ 'Hoat dong':'Hoạt động', 'Khoa':'Khóa', 'Moi':'Mới', 'Dang xu ly':'Đang xử lý', 'Cho phan hoi':'Chờ phản hồi', 'Da dong':'Đã đóng', 'Trung binh':'Trung bình', 'Thap':'Thấp', 'Cao':'Cao', 'Khan cap':'Khẩn cấp' })[v]||v||'—'
 async function init(){
-  tab.value = tabs.value[0]?.id || 'password'
+  const initial = load()
   if (admin.value) {
     const [b, e] = await Promise.allSettled([
+
       api.get('/branches'),
-      api.get('/hr/employees',{params:{per_page:100,MaCS:props.user.MaCS||undefined}})
+      api.get('/hr/employees',{params:{per_page:100,MaCS:props.user.MaCS||undefined}}),
+      loadRoles()
     ])
     if (b.status === 'fulfilled') branches.value=unwrap(b.value.data)
     else notice.value='Cơ sở: '+err(b.reason)
     if (e.status === 'fulfilled') employees.value=unwrap(e.value.data)
     else notice.value += (notice.value?' | ':'')+'Nhân viên: '+err(e.reason)
-    await loadRoles()
   } else if (props.user.MaCS) {
     branches.value=[{MaCS:props.user.MaCS,TenCS:`Cơ sở #${props.user.MaCS}`}]
   }
-  await load()
+  await initial
 }
 async function loadRoles(){try{roles.value=(await api.get('/system/roles')).data||[];if(!chosenRole.value&&roles.value.length)chosenRole.value=String(roles.value[0].MaVaiTro);await loadRights()}catch(e){error.value=err(e)}}
 async function loadRights(){if(!chosenRole.value)return;try{roleRights.value=(await api.get(`/system/roles/${chosenRole.value}/permissions`)).data||[]}catch(e){error.value=err(e)}}
 async function saveRights(){busy.value=true;try{await api.put(`/system/roles/${chosenRole.value}/permissions`,{Quyen:roleRights.value});notice.value='Đã lưu phân quyền.'}catch(e){error.value=err(e)}finally{busy.value=false}}
+let requestId = 0
 async function load() {
+  const id = ++requestId
   busy.value=true; error.value=''; apiNote.value=''
   try {
     if (tab.value === 'password' || tab.value === 'roles') {
       rows.value=[]; total.value=0; return
     }
     const url={accounts:'/system/accounts',audit:'/system/audit',tickets:'/system/tickets'}[tab.value]
-    const response=await api.get(url,{params:{page:page.value,per_page:perPage.value,q:query.value||undefined}})
+    const response=await api.get(url,{params:{page:page.value,per_page:perPage,q:query.value||undefined}})
+    if (id !== requestId) return
     const payload=response.data
     rows.value=unwrap(payload)
     total.value=rowsCount(payload)
@@ -72,9 +78,10 @@ async function load() {
       apiNote.value+=' · API trả về danh sách rỗng dù phiên admin đã tồn tại; cần kiểm tra query backend.'
     }
   } catch (e) {
+    if (id !== requestId) return
     error.value=`Không tải được ${tab.value}: `+err(e)
     rows.value=[];total.value=0
-  } finally { busy.value=false }
+  } finally { if (id === requestId) busy.value=false }
 }
 function open(row=null){
   modal.value=true
@@ -143,7 +150,7 @@ async function submitRole() {
     busy.value = false
   }
 }
-watch([tab,perPage],async()=>{page.value=1;await load()})
+watch([tab],async()=>{page.value=1;await load()})
 onMounted(init)
 </script>
 
@@ -159,7 +166,7 @@ onMounted(init)
       <template v-else-if="tab==='password'"><p class="mb-4 text-sm text-slate-500">Nên sử dụng mật khẩu dài, không dùng chung mật khẩu tài khoản cá nhân.</p><button class="rounded bg-slate-800 px-4 py-2 text-sm text-white" @click="open()">Đổi mật khẩu</button></template>
       <template v-else><div class="mb-4 flex flex-wrap items-center justify-between gap-3"><input v-if="['accounts','audit'].includes(tab)" v-model="query" @keyup.enter="page=1;load()" placeholder="Tìm kiếm..." class="max-w-xs rounded-lg border p-2 text-sm"/><div class="flex gap-2"><button class="rounded border px-4 py-2 text-sm" @click="page=1;load()">Làm mới</button><button v-if="['accounts','tickets'].includes(tab)" class="rounded bg-slate-800 px-4 py-2 text-sm text-white" @click="open()">+ Tạo mới</button></div></div>
         <div class="overflow-x-auto"><table class="w-full min-w-[850px] text-left text-xs"><thead class="bg-slate-50"><tr><th v-for="[key,name] in columns" :key="key" class="p-3">{{ name }}</th><th class="p-3">Thao tác</th></tr></thead><tbody><tr v-for="row in rows" :key="row.MaTK||row.MaNK||row.MaTicket" class="border-t"><td v-for="[key] in columns" :key="key" class="max-w-xs p-3 break-words">{{ ['TrangThai','MucUuTien'].includes(key)?status(row[key]):(row[key]??'—') }}</td><td class="p-3"><div class="flex gap-2"><button v-if="tab==='accounts'" @click="open(row)" class="rounded border px-2 py-1">Sửa</button><button v-if="tab==='accounts'" @click="openReset(row)" class="rounded border px-2 py-1">Đặt lại mật khẩu</button><button v-if="tab==='tickets'&&has('UC8.5')" @click="open(row)" class="rounded border px-2 py-1">Xử lý</button></div></td></tr><tr v-if="!rows.length"><td :colspan="columns.length+1" class="p-8 text-center text-slate-500">Không có dữ liệu.</td></tr></tbody></table></div>
-        <div class="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs"><span>Hiển thị {{ total?(page-1)*perPage+1:0 }}–{{ Math.min(page*perPage,total) }} trong {{ total }} kết quả</span><div class="flex items-center gap-2"><select v-model.number="perPage" class="w-auto rounded border p-2"><option :value="10">10 dòng</option><option :value="20">20 dòng</option><option :value="50">50 dòng</option></select><button class="rounded border px-3 py-2 disabled:opacity-30" :disabled="page<=1" @click="page--;load()">‹</button>{{ page }}/{{ pages }}<button class="rounded border px-3 py-2 disabled:opacity-30" :disabled="page>=pages" @click="page++;load()">›</button></div></div>
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs"><span>Hiển thị {{ total?(page-1)*perPage+1:0 }}–{{ Math.min(page*perPage,total) }} trong {{ total }} kết quả</span><div class="flex items-center gap-2"><button class="rounded border px-3 py-2 disabled:opacity-30" :disabled="page<=1" @click="page--;load()">‹</button>{{ page }}/{{ pages }}<button class="rounded border px-3 py-2 disabled:opacity-30" :disabled="page>=pages" @click="page++;load()">›</button></div></div>
       </template>
     </section>
     <div v-if="modal" class="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4" @click.self="modal=false"><form @submit.prevent="save" class="w-full max-w-lg space-y-3 rounded-xl bg-white p-5 shadow-xl"><h2 class="text-lg font-bold">{{ tab==='accounts'?'Tài khoản':tab==='tickets'?'Yêu cầu hỗ trợ':'Đổi mật khẩu' }}</h2>

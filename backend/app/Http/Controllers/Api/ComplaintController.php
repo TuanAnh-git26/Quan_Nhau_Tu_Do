@@ -65,7 +65,7 @@ class ComplaintController extends Controller
 
         return response()->json([
             'message' => 'Đã tải danh sách khiếu nại.',
-            'data' => $query->paginate((int) ($data['per_page'] ?? 15)),
+            'data' => $query->paginate((int) ($data['per_page'] ?? 10)),
         ]);
     }
 

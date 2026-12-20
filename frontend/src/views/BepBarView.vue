@@ -1,18 +1,21 @@
 <script setup>
+import { useSection } from '../services/navigation'
+import PaginationBar from '../components/PaginationBar.vue'
+import { usePagedRows, PAGE_SIZE } from '../services/paging'
 const props = defineProps({user: { type: Object, required: true }})
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import api from '../services/api'
 
 const branches = ref([])
 const selectedBranch = ref('')
-const department = ref(props.user.TenVaiTro === 'Bar' ? 'Bar' : 'Bep')
+const department = useSection('bep-bar', ['Bep','Bar'].includes(props.user.TenVaiTro) ? [props.user.TenVaiTro] : ['Bep','Bar'])
 const items = ref([])
 const notifications = ref([])
 const search = ref('')
 const selectedStatus = ref('')
 const page = ref(1)
 const total = ref(0)
-const perPage = ref(50)
+const perPage = PAGE_SIZE
 const loading = ref(false)
 const refreshing = ref(false)
 const savingIds = ref([])
@@ -38,20 +41,23 @@ async function submitRequest() {
   finally { requesting.value = false }
 }
 let inFlight = false
-
-const filteredItems = computed(() => {
-  const key = search.value.trim().toLocaleLowerCase('vi-VN')
-  return items.value.filter(item => !key ||
-    `${item.SoBan} ${item.TenKV} ${item.TenMon} ${item.MaOrder} ${item.NhanVienPhuTrach}`
-      .toLocaleLowerCase('vi-VN').includes(key)
-  )
+let requestId = 0
+let searchTimer
+const { page: noticePage, rows: visibleNotices } = usePagedRows(notifications)
+watch(search, () => {
+  page.value = 1
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => loadItems(), 200)
 })
-const newItems = computed(() => filteredItems.value.filter(x => ['Cho che bien', 'Da nhan'].includes(x.TrangThaiMon)))
-const cookingItems = computed(() => filteredItems.value.filter(x => x.TrangThaiMon === 'Dang che bien'))
-const completedItems = computed(() => filteredItems.value.filter(x => x.TrangThaiMon === 'Hoan tat'))
-const pendingCount = computed(() => items.value.filter(x => ['Cho che bien', 'Da nhan'].includes(x.TrangThaiMon)).length)
-const cookingCount = computed(() => items.value.filter(x => x.TrangThaiMon === 'Dang che bien').length)
-const completedCount = computed(() => items.value.filter(x => x.TrangThaiMon === 'Hoan tat').length)
+onUnmounted(() => clearTimeout(searchTimer))
+
+const newItems = computed(() => items.value.filter(x => ['Cho che bien', 'Da nhan'].includes(x.TrangThaiMon)))
+const cookingItems = computed(() => items.value.filter(x => x.TrangThaiMon === 'Dang che bien'))
+const completedItems = computed(() => items.value.filter(x => x.TrangThaiMon === 'Hoan tat'))
+const counts = ref(null)
+const pendingCount = computed(() => counts.value?.pending ?? items.value.filter(x => ['Cho che bien', 'Da nhan'].includes(x.TrangThaiMon)).length)
+const cookingCount = computed(() => counts.value?.cooking ?? items.value.filter(x => x.TrangThaiMon === 'Dang che bien').length)
+const completedCount = computed(() => counts.value?.completed ?? items.value.filter(x => x.TrangThaiMon === 'Hoan tat').length)
 const unreadNotificationCount = computed(() => notifications.value.filter(x => !x.DaDoc).length)
 
 function readError(e, fallback) {
@@ -91,25 +97,31 @@ async function loadItems(silent = false) {
     return
   }
   if (silent && inFlight) return
+  const id = ++requestId
   inFlight = true
   if (silent) refreshing.value = true
   else loading.value = true
   try {
     const [boardResponse, notificationResponse] = await Promise.all([
-      api.get('/bep-bar/orders', { params: { MaCS: selectedBranch.value, BoPhan: department.value, TrangThaiMon: selectedStatus.value || undefined, page: page.value, per_page: perPage.value } }),
+      api.get('/bep-bar/orders', { params: { MaCS: selectedBranch.value, BoPhan: department.value, q: search.value.trim() || undefined, TrangThaiMon: selectedStatus.value || undefined, page: page.value, per_page: perPage } }),
       api.get('/service-notifications', { params: { MaCS: selectedBranch.value } })
     ])
+    if (id !== requestId) return
+    if (page.value > (boardResponse.data?.last_page ?? page.value)) {
+      page.value = Math.max(1, boardResponse.data.last_page)
+      return loadItems()
+    }
+    counts.value = boardResponse.data?.counts
     items.value = Array.isArray(boardResponse.data) ? boardResponse.data : (boardResponse.data?.data || [])
     total.value = Number(boardResponse.data?.total ?? items.value.length)
     notifications.value = Array.isArray(notificationResponse.data) ? notificationResponse.data : []
     lastUpdated.value = new Date()
     if (error.value && silent) error.value = ''
   } catch (e) {
+    if (id !== requestId) return
     if (!silent || !items.value.length) error.value = readError(e, 'Không thể tải danh sách món của Bếp/Bar.')
   } finally {
-    inFlight = false
-    loading.value = false
-    refreshing.value = false
+    if (id === requestId) { inFlight = false; loading.value = false; refreshing.value = false }
   }
 }
 
@@ -211,7 +223,7 @@ onMounted(async () => {
       <div class="kitchen-heading-actions">
         <label class="branch-field">
           <span>Cơ sở</span>
-          <select v-model="selectedBranch" @change="loadItems()">
+          <select v-model="selectedBranch" @change="page = 1; noticePage = 1; loadItems()">
             <option v-for="branch in branches" :key="branch.MaCS" :value="String(branch.MaCS)">
               {{ branch.TenCS }}
             </option>
@@ -278,7 +290,7 @@ onMounted(async () => {
         </select>
         <label class="kitchen-search">
           <span>⌕</span>
-          <input v-model="search" type="search" placeholder="Tìm theo bàn, món, order..." />
+          <input v-model="search" type="search" aria-label="Tìm theo bàn, món, order" placeholder="Tìm theo bàn, món, order..." />
         </label>
       </div>
     </div>
@@ -389,7 +401,7 @@ onMounted(async () => {
         <span class="notification-unread">{{ unreadNotificationCount }} chưa đọc</span>
       </header>
       <div v-if="notifications.length" class="notification-list">
-        <article v-for="notice in notifications" :key="notice.MaTB" class="notification-row" :class="{ unread: !notice.DaDoc }">
+        <article v-for="notice in visibleNotices" :key="notice.MaTB" class="notification-row" :class="{ unread: !notice.DaDoc }">
           <span class="notification-check">✓</span>
           <div class="notification-copy">
             <strong>{{ notice.NoiDung }}</strong>
@@ -400,6 +412,7 @@ onMounted(async () => {
         </article>
       </div>
       <div v-else class="notifications-empty">Chưa có thông báo món hoàn tất tại cơ sở này.</div>
+      <PaginationBar v-if="notifications.length > perPage" v-model:page="noticePage" :total="notifications.length" />
     </section>
 
     <div class="kitchen-pagination" v-if="total > perPage">

@@ -46,13 +46,13 @@
 
       <!-- Order chờ thanh toán -->
       <section v-if="activeTab === 'orders'" class="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
-        <div class="rounded-2xl bg-white p-4 shadow-sm md:p-5">
-          <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div class="min-w-0 rounded-2xl bg-white p-4 shadow-sm md:p-5">
+          <div class="mb-4 flex flex-col gap-3">
             <div>
               <h2 class="text-lg font-bold">Order chờ thanh toán</h2>
               <p class="text-sm text-slate-500">Chỉ hiển thị order đã gửi Bếp/Bar hoặc đang thanh toán.</p>
             </div>
-            <div class="flex gap-2">
+            <div class="cashier-filters">
               <input type="date" v-model="fromDay" aria-label="Từ ngày" @change="loadOrders(1)">
               <input type="date" v-model="toDay" aria-label="Đến ngày" @change="loadOrders(1)">
               <select v-model="state" @change="loadOrders(1)"><option value="">Mọi trạng thái</option><option value="Da gui">Đã gửi</option><option value="Dang thanh toan">Đang thanh toán</option></select>
@@ -87,7 +87,7 @@
           </div>
         </div>
 
-        <div class="rounded-2xl bg-white p-4 shadow-sm md:p-5">
+        <div class="min-w-0 rounded-2xl bg-white p-4 shadow-sm md:p-5">
           <div class="flex items-start justify-between gap-3">
             <div><h2 class="text-lg font-bold">Chi tiết order</h2><p class="text-sm text-slate-500">Kiểm tra món trước khi lập hóa đơn.</p></div>
             <span v-if="selectedOrder" class="rounded-lg bg-slate-100 px-3 py-1 text-sm font-bold">#{{ selectedOrder.MaOrder }}</span>
@@ -112,12 +112,12 @@
 
       <!-- Hóa đơn và thanh toán -->
       <section v-else-if="activeTab === 'invoices'" class="grid gap-5 xl:grid-cols-[0.95fr_1.05fr]">
-        <div class="rounded-2xl bg-white p-4 shadow-sm md:p-5">
+        <div class="min-w-0 rounded-2xl bg-white p-4 shadow-sm md:p-5">
           <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div><h2 class="text-lg font-bold">Danh sách hóa đơn</h2><p class="text-sm text-slate-500">Chọn hóa đơn để thu tiền, tách hoặc gộp.</p></div>
             <button type="button" @click="loadInvoices(1)" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50">Làm mới</button>
           </div>
-          <div class="mb-3 flex flex-wrap gap-2">
+          <div class="mb-3 cashier-filters">
             <select v-model="invoiceStatus" @change="loadInvoices(1)" class="rounded-lg border border-slate-300 px-3 py-2 text-sm"><option value="">Tất cả trạng thái</option><option value="Dang mo">Đang mở</option><option value="Da thanh toan">Đã thanh toán</option><option value="Da huy">Đã hủy / đã gộp</option></select>
             <input v-model="invoiceSearch" @keyup.enter="loadInvoices(1)" placeholder="Mã hóa đơn / thu ngân" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
             <button type="button" @click="loadInvoices(1)" class="rounded-lg bg-slate-800 px-3 py-2 text-sm font-semibold text-white">Tìm</button>
@@ -144,7 +144,7 @@
           <button v-if="selectedInvoice && mergeSources.length" type="button" :disabled="busy" @click="mergeSelectedInvoices" class="mt-4 w-full rounded-lg border border-indigo-300 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-40">Gộp {{ mergeSources.length }} hóa đơn đã chọn vào #{{ selectedInvoice.MaHD }}</button>
         </div>
 
-        <div class="rounded-2xl bg-white p-4 shadow-sm md:p-5">
+        <div class="min-w-0 rounded-2xl bg-white p-4 shadow-sm md:p-5">
           <div class="flex flex-wrap items-start justify-between gap-3"><div><h2 class="text-lg font-bold">Chi tiết & thanh toán</h2><p class="text-sm text-slate-500">Hóa đơn chưa chốt có thể tiếp tục thu nhiều lần.</p></div><button v-if="selectedInvoice" type="button" @click="printReceipt" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50">In / In lại biên lai</button></div>
           <div v-if="!selectedInvoice" class="py-12 text-center text-sm text-slate-400">Chọn hóa đơn ở danh sách bên trái.</div>
           <template v-else>
@@ -197,7 +197,7 @@
 
       <!-- Đối soát cuối ca -->
       <section v-else class="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
-        <div class="rounded-2xl bg-white p-4 shadow-sm md:p-5">
+        <div class="min-w-0 rounded-2xl bg-white p-4 shadow-sm md:p-5">
           <h2 class="text-lg font-bold">Đối soát & bàn giao ca</h2>
           <p class="mt-1 text-sm text-slate-500">Số tiền mặt nhập vào là số kiểm đếm thực tế; hệ thống tự so sánh với giao dịch tiền mặt thành công.</p>
           <div class="mt-4 grid gap-3 sm:grid-cols-2">
@@ -215,7 +215,7 @@
           </div>
         </div>
 
-        <div class="rounded-2xl bg-white p-4 shadow-sm md:p-5">
+        <div class="min-w-0 rounded-2xl bg-white p-4 shadow-sm md:p-5">
           <div class="flex items-center justify-between gap-3"><div><h2 class="text-lg font-bold">Lịch sử bàn giao</h2><p class="text-sm text-slate-500">Theo dõi trạng thái đối soát báo cáo ca.</p></div><button type="button" @click="loadReports(1)" class="rounded-lg border px-3 py-2 text-sm font-semibold">Làm mới</button></div>
           <div class="mt-4 space-y-3">
             <div v-for="report in reports.data || []" :key="report.MaBC" class="rounded-xl border border-slate-200 p-4">
@@ -235,6 +235,8 @@
 </template>
 
 <script setup>
+import { useSection } from '../services/navigation'
+import { PAGE_SIZE } from '../services/paging'
 const props = defineProps({user: { type: Object, required: true }})
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
@@ -245,7 +247,7 @@ const tabs = [
   { key: 'invoices', label: 'Hóa đơn & thanh toán' },
   { key: 'shift', label: 'Đối soát cuối ca' },
 ]
-const activeTab = ref('orders')
+const activeTab = useSection('cashier', tabs.map(t => t.key))
 const branches = ref([])
 const employees = ref([])
 const shifts = ref([])
@@ -338,6 +340,7 @@ async function loadContext() {
     const [employeeRes, shiftRes] = await Promise.all([
       api.get('/employees', { params: { MaCS: MaCS.value } }),
       api.get('/cashier/shifts', { params: { MaCS: MaCS.value } }),
+      loadOrders(1), loadInvoices(1), loadPromotions(), loadReports(1),
     ])
     employees.value = Array.isArray(employeeRes.data) ? employeeRes.data : (employeeRes.data.data || [])
     shifts.value = Array.isArray(shiftRes.data) ? shiftRes.data : []
@@ -347,14 +350,14 @@ async function loadContext() {
     if (!shifts.value.some(shift => String(shift.MaCa) === MaCa.value)) MaCa.value = ''
     if (!MaCa.value && shifts.value.length) MaCa.value = String(shifts.value[0].MaCa)
     if (!employees.value.length) error.value = 'Cơ sở chưa có nhân viên hoạt động. Kiểm tra dữ liệu nhân viên trong phân hệ Nhân sự.'
-    await Promise.all([loadOrders(1), loadInvoices(1), loadPromotions(), loadReports(1)])
+
   } catch (err) { error.value = messageFromException(err) }
 }
 async function loadOrders(page = 1) {
   if (!canLoad.value) return
   loadingOrders.value = true
   try {
-    const { data } = await api.get('/cashier/orders', { params: { MaCS: MaCS.value, TuNgay: fromDay.value || undefined, DenNgay: toDay.value || undefined, TrangThai: state.value || undefined, q: orderSearch.value || undefined, page, per_page: 10 } })
+    const { data } = await api.get('/cashier/orders', { params: { MaCS: MaCS.value, TuNgay: fromDay.value || undefined, DenNgay: toDay.value || undefined, TrangThai: state.value || undefined, q: orderSearch.value || undefined, page, per_page: PAGE_SIZE } })
     orders.value = data
   } catch (err) { error.value = messageFromException(err) }
   finally { loadingOrders.value = false }
@@ -379,7 +382,7 @@ async function createInvoice() {
 async function loadInvoices(page = 1) {
   if (!canLoad.value) return
   try {
-    const { data } = await api.get('/cashier/invoices', { params: { MaCS: MaCS.value, TrangThai: invoiceStatus.value || undefined, q: invoiceSearch.value || undefined, page, per_page: 10 } })
+    const { data } = await api.get('/cashier/invoices', { params: { MaCS: MaCS.value, TrangThai: invoiceStatus.value || undefined, q: invoiceSearch.value || undefined, page, per_page: PAGE_SIZE } })
     invoices.value = data
   } catch (err) { error.value = messageFromException(err) }
 }
@@ -476,7 +479,7 @@ async function loadShiftSummary() {
 }
 async function loadReports(page = 1) {
   if (!MaCS.value) return
-  try { const { data } = await api.get('/cashier/shift-reports', { params: { MaCS: MaCS.value, page, per_page: 10 } }); reports.value = data }
+  try { const { data } = await api.get('/cashier/shift-reports', { params: { MaCS: MaCS.value, page, per_page: PAGE_SIZE } }); reports.value = data }
   catch (err) { error.value = messageFromException(err) }
 }
 async function closeShift() {

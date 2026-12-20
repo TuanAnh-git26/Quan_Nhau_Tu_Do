@@ -485,4 +485,21 @@ class ReportBusinessRulesTest extends TestCase
         $this->assertDatabaseHas('BANG_LUONG',['MaBL'=>$id,'TrangThai'=>'Da chot']);
         $this->assertDatabaseHas('NHAT_KY',['MaTK'=>$accountant['account'],'HanhDong'=>'Chot bang luong']);
     }
+
+    public function test_kitchen_counts_and_search_cover_all_pages(): void
+    {
+        $branch = $this->branch();
+        $user = $this->identity($branch, ['UC3.1'], 'Bep');
+        $this->signIn($user, $branch);
+        $order = $this->order($this->table($branch), $user['employee']);
+        for ($i = 0; $i < 11; $i++) {
+            $line = $this->orderLine($order);
+        }
+        $dish = DB::table('CHI_TIET_ORDER')->where('MaCTOrder', $line)->value('MaMon');
+        DB::table('MON')->where('MaMon', $dish)->update(['TenMon' => 'SpecialTestDish']);
+        $url = "/api/bep-bar/orders?MaCS=$branch&BoPhan=Bep";
+        $this->getJson($url)->assertOk()->assertJsonCount(10, 'data')->assertJsonPath('counts.pending', 11);
+        $this->getJson($url . '&page=2')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.MaCTOrder', $line);
+        $this->getJson($url . '&q=SpecialTestDish')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.MaCTOrder', $line);
+    }
 }

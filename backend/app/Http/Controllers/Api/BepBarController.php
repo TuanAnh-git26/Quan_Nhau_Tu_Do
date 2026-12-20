@@ -78,12 +78,13 @@ class BepBarController extends Controller
             });
         }
 
-        if (!empty($data['q'])) {
+        if (($data['q'] ?? '') !== '') {
             $word = trim($data['q']);
 
             $query->where(function ($q) use ($word) {
                 $q->where('m.TenMon', 'like', "%{$word}%")
                     ->orWhere('b.SoBan', 'like', "%{$word}%")
+                    ->orWhere('nv.HoTen', 'like', "%{$word}%")
                     ->orWhere('kv.TenKV', 'like', "%{$word}%");
 
                 if (ctype_digit($word)) {
@@ -92,6 +93,11 @@ class BepBarController extends Controller
                 }
             });
         }
+
+        // The counters cover all matching tickets, including other pages.
+        $byStatus = (clone $query)->select('ct.TrangThaiMon')
+            ->selectRaw('COUNT(*) AS quantity')->groupBy('ct.TrangThaiMon')
+            ->pluck('quantity', 'ct.TrangThaiMon');
 
         $query->orderByRaw(
             "CASE ct.TrangThaiMon
@@ -104,9 +110,12 @@ class BepBarController extends Controller
         ->orderBy('ct.ThoiGianNhan')
         ->orderBy('ct.MaCTOrder');
 
-        return response()->json(
-            $query->paginate((int) ($data['per_page'] ?? 50))
-        );
+        $result = $query->paginate((int) ($data['per_page'] ?? 10), ['*'], 'page', null, $byStatus->sum());
+        return response()->json($result->toArray() + ['counts' => [
+            'pending' => ($byStatus['Cho che bien'] ?? 0) + ($byStatus['Da nhan'] ?? 0),
+            'cooking' => (int) ($byStatus['Dang che bien'] ?? 0),
+            'completed' => (int) ($byStatus['Hoan tat'] ?? 0),
+        ]]);
     }
 
     public function updateStatus(Request $request, int $detailId)

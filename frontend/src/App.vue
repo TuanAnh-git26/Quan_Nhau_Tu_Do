@@ -23,7 +23,8 @@ import HumanResourcesView from './views/HumanResourcesView.vue'
 import FinanceView from './views/FinanceView.vue'
 import SystemView from './views/SystemView.vue'
 
-const currentPage = ref('dashboard')
+import { readLocation, rememberLocation, locationKey } from './services/navigation'
+import { preparePage, clearReads } from './services/api'
 const mobileMenuOpen = ref(false)
 const PROFILE_KEY = 'qntd:profile:v1'
 function readStoredProfile() {
@@ -100,6 +101,24 @@ const navigation = computed(() =>
   })
 )
 
+const currentPage = ref(readLocation(user.value, navigation.value))
+watch([user, currentPage], ([profile, page], [previous]) => {
+  if (profile !== previous) clearReads()
+  rememberLocation(profile, page)
+}, { immediate: true, flush: 'sync' })
+
+let hoverTimer
+function cancelPrepare() { clearTimeout(hoverTimer) }
+function prepare(page) {
+  clearTimeout(hoverTimer)
+  if (page !== currentPage.value && user.value) {
+    hoverTimer = setTimeout(() => {
+      if (user.value && navigation.value.some(item => item.id === page)) preparePage(page, user.value)
+    }, 100)
+  }
+}
+onUnmounted(() => clearTimeout(hoverTimer))
+
 const pageTitle = computed(
   () => allNavigation.find(x => x.id === currentPage.value)?.label || 'Tổng quan'
 )
@@ -114,6 +133,7 @@ const today = new Intl.DateTimeFormat('vi-VN', {
 function navigate(page) {
   if (!navigation.value.some(x => x.id === page)) return
 
+  clearTimeout(hoverTimer)
   currentPage.value = page
   mobileMenuOpen.value = false
 }
@@ -135,6 +155,7 @@ function acceptProfile(data) {
     )
   }
 
+  if (locationKey(user.value) !== locationKey(data)) currentPage.value = 'dashboard'
   user.value = data
   storeProfile(data)
 
@@ -353,6 +374,8 @@ onUnmounted(() => {
           :key="item.id"
           class="nav-link"
           :class="{ active: currentPage === item.id }"
+          @mouseenter="prepare(item.id)" @mouseleave="cancelPrepare()"
+          @focus="prepare(item.id)" @blur="cancelPrepare()"
           @click="navigate(item.id)"
         >
           <span class="nav-symbol"><component :is="item.icon" :size="19" :stroke-width="1.8" aria-hidden="true" /></span>
