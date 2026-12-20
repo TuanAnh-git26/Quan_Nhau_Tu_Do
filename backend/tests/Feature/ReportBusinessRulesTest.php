@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Auth\TaiKhoanUser;
+use Database\Seeders\Nhom8DemoSeeder;
+use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -32,6 +34,46 @@ class ReportBusinessRulesTest extends TestCase
             'Origin' => 'http://127.0.0.1:5173',
             'Accept' => 'application/json',
         ]);
+    }
+
+    public function test_demo_adds_linked_data_only_once(): void
+    {
+        $this->branch();
+        $this->seed(RolePermissionSeeder::class);
+        $tables = [
+            'MON', 'DANH_MUC_MON', 'GIA_MON_CO_SO', 'BAN', 'KHU_VUC', 'DAT_BAN', 'DAT_BAN_BAN',
+            'PHIEU_KHIEU_NAI', 'HOA_DON', 'THANH_TOAN', 'BAO_CAO_CUOI_CA', 'CT_HOA_DON',
+            'NGUYEN_LIEU', 'DINH_MUC', 'NHA_CUNG_CAP', 'DON_DAT_HANG', 'PHIEU_NHAP_KHO',
+            'PHIEU_XUAT_KHO', 'PHIEU_KIEM_KE', 'NHAN_VIEN', 'HOP_DONG', 'CHAM_CONG',
+            'CA_LAM', 'BANG_LUONG', 'TAI_KHOAN', 'TICKET_HO_TRO', 'PHIEU_THU_CHI',
+            'KHUYEN_MAI', 'KE_HOACH_NGAN_SACH',
+        ];
+        $before = [];
+        foreach ($tables as $table) {
+            $before[$table] = DB::table($table)->count();
+        }
+        $this->seed(Nhom8DemoSeeder::class);
+        $this->seed(Nhom8DemoSeeder::class);
+        foreach ($tables as $table) {
+            $this->assertDatabaseCount($table, $before[$table] + 13);
+        }
+        $this->assertSame(13, DB::table('TAI_KHOAN')->where('TenDangNhap', 'like', 'm08%')
+            ->where('TrangThai', 'Khoa')->count());
+        $orders = DB::table('PHIEU_ORDER as o')->join('BAN as b', 'b.MaBan', '=', 'o.MaBan')
+            ->where('b.SoBan', 'like', 'M08-%')->where('o.TrangThai', 'Da gui');
+        $this->assertSame(13, $orders->count());
+        $orders->join('CHI_TIET_ORDER as c', 'c.MaOrder', '=', 'o.MaOrder')
+            ->join('MON as m', 'm.MaMon', '=', 'c.MaMon')->join('DANH_MUC_MON as d', 'd.MaDM', '=', 'm.MaDM');
+        foreach (['Bep', 'Bar'] as $department) {
+            $this->assertSame(13, (clone $orders)->where('d.NoiCheBien', $department)->count());
+        }
+        $this->assertSame(13, DB::table('HOA_DON as h')->join('THANH_TOAN as t', 't.MaHD', '=', 'h.MaHD')
+            ->join('CT_HOA_DON as c', 'c.MaHD', '=', 'h.MaHD')->join('CA_LAM as ca', 'ca.MaCa', '=', 'h.MaCa')
+            ->join('BAO_CAO_CUOI_CA as r', 'r.MaBC', '=', 'h.MaBC')->where('ca.TenCa', 'like', '%· M08')
+            ->where('h.TrangThai', 'Da thanh toan')->where('t.TrangThaiGD', 'Thanh cong')
+            ->whereColumn('h.TongTien', 't.SoTien')->whereColumn('h.TongTien', 'c.ThanhTien')
+            ->whereRaw('r.TienMat + r.KhongTienMat = t.SoTien')
+            ->whereRaw('DATE(t.ThoiGian) = r.NgayCa AND TIME(t.ThoiGian) BETWEEN ca.GioVao AND ca.GioRa')->count());
     }
 
     private function branch(): int
