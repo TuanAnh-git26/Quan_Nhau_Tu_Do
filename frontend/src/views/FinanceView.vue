@@ -55,6 +55,10 @@ const fields = computed(() => ({
   budgets: [['TenKH', 'Kế hoạch', 'text'], ['KyKeHoach', 'Kỳ kế hoạch', 'text'], ['SoTien', 'Số tiền', 'number']],
 })[tab.value] || [])
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
+const isAdmin = props.user.TenVaiTro === 'Quan tri he thong'
+function ownDocument(row) {
+  return Number(row.MaNVLap ?? row.MaNV) === Number(employee.value)
+}
 const needsEmployee = computed(() => ['vouchers', 'budgets'].includes(tab.value))
 const mayCreate = computed(() => ['vouchers', 'promotions', 'budgets'].includes(tab.value))
 function format(k, v) {
@@ -63,17 +67,25 @@ function format(k, v) {
   return v ?? '—'
 }
 
+let employeeRequest = 0
 async function loadEmployees() {
-  // Không gọi /hr/employees ở trang Tổng quan, Marketing hay Đối soát.
   if (!needsEmployee.value || !branch.value) return
+  if (!isAdmin) {
+    employees.value = [{ MaNV: props.user.MaNV, HoTen: props.user.HoTen || props.user.TenDangNhap }]
+    employee.value = String(props.user.MaNV || '')
+    return
+  }
+  const seq = ++employeeRequest
+  const requestedBranch = branch.value
   try {
-    const r = await api.get('/hr/employees', { params: { MaCS: branch.value, per_page: 100 } })
-    employees.value = r.data?.data || []
-    if (!employees.value.some(x => String(x.MaNV) === employee.value)) {
-      employee.value = String(employees.value[0]?.MaNV || '')
-    }
+    const { data } = await api.get('/employees', { params: { MaCS: requestedBranch } })
+    if (seq !== employeeRequest || requestedBranch !== branch.value) return
+    employees.value = data
+    if (!employees.value.some(x => String(x.MaNV) === employee.value)) employee.value = ''
   } catch (e) {
+    if (seq !== employeeRequest || requestedBranch !== branch.value) return
     employees.value = []
+    employee.value = ''
     error.value = 'Không tải được nhân viên: ' + err(e)
   }
 }
@@ -113,6 +125,8 @@ async function selectTab(value) {
   await Promise.all([loadEmployees(), load()])
 }
 async function selectBranch() {
+  employee.value = ''
+  employees.value = []
   page.value = 1
   await Promise.all([loadEmployees(), load()])
 }
@@ -126,6 +140,7 @@ async function init() {
   } catch (e) { error.value = err(e) }
 }
 function open(row = null) {
+  error.value = ''
   editId.value = tab.value === 'promotions' ? row?.MaKM || null : null
   form.value = Object.fromEntries(fields.value.map(([key, , kind, options]) => [key, row?.[key] ?? (kind === 'list' ? options[0] : '')]))
   if (!row && tab.value === 'promotions') { form.value.NgayBD = from.value; form.value.NgayKT = to.value; form.value.NganSach = 0 }
@@ -140,7 +155,7 @@ async function save() {
     const payload = { ...form.value }
     if (tab.value === 'vouchers') Object.assign(payload, { MaCS: Number(branch.value), MaNV: Number(employee.value) })
     if (tab.value === 'budgets') Object.assign(payload, { MaCS: Number(branch.value), MaNVLap: Number(employee.value) })
-    if (tab.value === 'promotions') payload.MaNV = employee.value ? Number(employee.value) : null
+    if (tab.value === 'promotions') payload.MaNV = props.user.MaNV || null
     if (editId.value) await api.put(`${endpoint}/${editId.value}`, payload)
     else await api.post(endpoint, payload)
     modal.value = false
@@ -149,7 +164,8 @@ async function save() {
   } catch (e) { error.value = err(e) } finally { busy.value = false }
 }
 async function transition(row, state) {
-  if (!confirm('Xác nhận thay đổi trạng thái?')) return
+  if (busy.value || (needsEmployee.value && state !== 'Cho duyet' && (!employee.value || ownDocument(row)))) return
+  if (!confirm(`Xác nhận chuyển sang trạng thái “${label(state)}”?`)) return
   busy.value = true
   error.value = ''; notice.value = ''
   try {
@@ -187,11 +203,11 @@ useResume(() => {
     <section class="rounded-xl border bg-white p-4">
       <div class="mb-4 flex flex-wrap items-end gap-3">
         <label class="min-w-48 flex-1 text-xs font-semibold">Cơ sở<select v-model="branch" class="mt-1 w-full rounded-lg border p-2" @change="selectBranch"><option v-for="b in branches" :key="b.MaCS" :value="String(b.MaCS)">{{ b.TenCS }}</option></select></label>
-        <label v-if="needsEmployee" class="min-w-48 flex-1 text-xs font-semibold">Nhân viên thực hiện<select v-model="employee" class="mt-1 w-full rounded-lg border p-2"><option v-for="v in employees" :key="v.MaNV" :value="String(v.MaNV)">{{ v.HoTen }}</option></select></label>
+        <label v-if="needsEmployee" class="min-w-48 flex-1 text-xs font-semibold">Nhân viên thực hiện<select v-model="employee" :disabled="!isAdmin" class="mt-1 w-full rounded-lg border p-2"><option value="">Chọn nhân viên</option><option v-for="v in employees" :key="v.MaNV" :value="String(v.MaNV)">{{ v.HoTen }}</option></select></label>
         <label v-if="['overview', 'vouchers', 'reconciliation'].includes(tab)" class="text-xs font-semibold">Từ ngày<input v-model="from" type="date" class="mt-1 rounded-lg border p-2" /></label>
         <label v-if="['overview', 'vouchers', 'reconciliation'].includes(tab)" class="text-xs font-semibold">Đến ngày<input v-model="to" type="date" class="mt-1 rounded-lg border p-2" /></label>
         <button class="rounded-lg border px-3 py-2 text-sm" @click="page = 1; load()">Lọc</button>
-        <button v-if="mayCreate" class="rounded-lg bg-slate-800 px-3 py-2 text-sm text-white" @click="open()">+ Tạo mới</button>
+        <button v-if="mayCreate" :disabled="busy || (needsEmployee && !employee)" class="rounded-lg bg-slate-800 px-3 py-2 text-sm text-white" @click="open()">+ Tạo mới</button>
       </div>
       <div v-if="tab === 'overview'" class="grid gap-3 md:grid-cols-3">
         <div v-for="[key, title] in [['DoanhThuThanhToan', 'Doanh thu đã thu'], ['ThuKhac', 'Thu khác đã duyệt'], ['ChiKhac', 'Chi khác đã duyệt'], ['TongThu', 'Tổng thu'], ['ChenhLechThuChi', 'Chênh lệch thu – chi'], ['GiaoDichThanhCong', 'Giao dịch thành công']]" :key="key" class="rounded-xl bg-slate-50 p-5"><p class="text-sm text-slate-500">{{ title }}</p><strong class="mt-2 block text-2xl">{{ key === 'GiaoDichThanhCong' ? stats[key] || 0 : cash(stats[key]) }}</strong></div>
@@ -201,9 +217,12 @@ useResume(() => {
         <div class="overflow-x-auto"><table class="w-full min-w-[800px] text-left text-xs"><thead class="bg-slate-50"><tr><th v-for="[key, name] in columns" :key="key" class="p-3">{{ name }}</th><th class="p-3">Thao tác</th></tr></thead>
           <tbody><tr v-for="row in rows" :key="row.MaPhieuThuChi || row.MaKM || row.MaKHNS || row.MaBC" class="border-t">
             <td v-for="[key] in columns" :key="key" class="p-3">{{ format(key, row[key]) }}</td><td class="min-w-44 p-3"><div class="flex flex-wrap gap-1">
-              <template v-if="tab === 'vouchers' && row.TrangThai === 'Cho duyet'"><button class="rounded border px-2 py-1" @click="transition(row, 'Da duyet')">Duyệt</button><button class="rounded border px-2 py-1" @click="transition(row, 'Tu choi')">Từ chối</button></template>
-              <template v-if="tab === 'promotions'"><button v-if="row.TrangThai === 'Nhap'" class="rounded border px-2 py-1" @click="open(row)">Sửa</button><button v-if="row.TrangThai === 'Nhap'" class="rounded border px-2 py-1" @click="transition(row, 'Cho duyet')">Trình</button><button v-if="row.TrangThai === 'Cho duyet'" class="rounded border px-2 py-1" @click="transition(row, 'Dang ap dung')">Duyệt</button><button v-if="row.TrangThai === 'Dang ap dung'" class="rounded border px-2 py-1" @click="transition(row, 'Ket thuc')">Kết thúc</button></template>
-              <template v-if="tab === 'budgets'"><button v-if="row.TrangThai === 'Nhap'" class="rounded border px-2 py-1" @click="transition(row, 'Cho duyet')">Trình</button><button v-if="row.TrangThai === 'Cho duyet'" class="rounded border px-2 py-1" @click="transition(row, 'Da duyet')">Duyệt</button><button v-if="row.TrangThai === 'Cho duyet'" class="rounded border px-2 py-1" @click="transition(row, 'Tu choi')">Từ chối</button></template>
+              <span v-if="needsEmployee && row.TrangThai === 'Cho duyet' && (!employee || ownDocument(row))">{{ employee ? 'Chờ người khác duyệt' : 'Chọn người duyệt' }}</span>
+              <template v-else-if="tab === 'vouchers' && row.TrangThai === 'Cho duyet'"><button class="rounded border px-2 py-1" @click="transition(row, 'Da duyet')">Duyệt</button><button class="rounded border px-2 py-1" @click="transition(row, 'Tu choi')">Từ chối</button></template>
+              <template v-else-if="tab === 'promotions'"><button v-if="row.TrangThai === 'Nhap'" class="rounded border px-2 py-1" @click="open(row)">Sửa</button><button v-if="row.TrangThai === 'Nhap'" class="rounded border px-2 py-1" @click="transition(row, 'Cho duyet')">Trình</button><button v-if="row.TrangThai === 'Cho duyet'" class="rounded border px-2 py-1" @click="transition(row, 'Dang ap dung')">Duyệt</button><button v-if="row.TrangThai === 'Dang ap dung'" class="rounded border px-2 py-1" @click="transition(row, 'Ket thuc')">Kết thúc</button>
+                <button v-if="['Nhap','Cho duyet'].includes(row.TrangThai)" class="rounded border px-2 py-1 text-rose-600" @click="transition(row, 'Da huy')">Hủy</button>
+              </template>
+              <template v-else-if="tab === 'budgets'"><button v-if="row.TrangThai === 'Nhap'" class="rounded border px-2 py-1" @click="transition(row, 'Cho duyet')">Trình</button><button v-if="row.TrangThai === 'Cho duyet'" class="rounded border px-2 py-1" @click="transition(row, 'Da duyet')">Duyệt</button><button v-if="row.TrangThai === 'Cho duyet'" class="rounded border px-2 py-1" @click="transition(row, 'Tu choi')">Từ chối</button></template>
             </div></td></tr><tr v-if="!rows.length"><td :colspan="columns.length + 1" class="p-8 text-center text-slate-500">{{ busy ? 'Đang tải...' : 'Không có dữ liệu.' }}</td></tr></tbody>
         </table></div>
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs"><span>Hiển thị {{ total ? (page - 1) * pageSize + 1 : 0 }}–{{ Math.min(page * pageSize, total) }} trong {{ total }} kết quả</span>
@@ -213,6 +232,7 @@ useResume(() => {
     </section>
     <div v-if="modal" class="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4" @click.self="modal = false">
       <form class="w-full max-w-xl space-y-3 rounded-xl bg-white p-5 shadow-xl" @submit.prevent="save"><div class="flex justify-between"><h2 class="text-lg font-bold">{{ editId ? 'Cập nhật' : 'Tạo mới' }} · {{ tabs.find(t => t.id === tab)?.label }}</h2><button type="button" @click="modal = false">✕</button></div>
+        <p v-if="error" role="alert" class="text-sm text-rose-600">{{ error }}</p>
         <label v-for="[key, title, kind, options] in fields" :key="key" class="block text-xs font-semibold">{{ title }}<select v-if="kind === 'list'" v-model="form[key]" class="mt-1 w-full rounded border p-2"><option v-for="o in options" :key="o" :value="o">{{ o }}</option></select><input v-else v-model="form[key]" :type="kind" :step="kind === 'number' ? '0.01' : undefined" class="mt-1 w-full rounded border p-2" /></label>
         <div class="flex justify-end gap-2"><button type="button" class="rounded border px-4 py-2" @click="modal = false">Hủy</button><button :disabled="busy" type="submit" class="rounded bg-slate-800 px-4 py-2 text-white">Lưu</button></div>
       </form>

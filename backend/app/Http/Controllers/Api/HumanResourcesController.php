@@ -1234,6 +1234,18 @@ class HumanResourcesController extends Controller
                 'cs.TenCS',
                 'vt.TenVT'
             )
+            ->selectSub(function ($q) {
+                $q->from('CHAM_CONG as cc')->selectRaw('COUNT(DISTINCT cc.Ngay)')
+                    ->whereColumn('cc.MaNV', 'bl.MaNV')->whereColumn('cc.MaCS', 'nv.MaCS')
+                    ->whereRaw('cc.Ngay BETWEEN bl.KyLuong AND LAST_DAY(bl.KyLuong)')
+                    ->whereNotNull('cc.GioVao')->whereNotNull('cc.GioRa')->whereNull('cc.LoaiNghi');
+            }, 'NgayCong')
+            ->selectSub(function ($q) {
+                $q->from('CHAM_CONG as cc')->selectRaw('COALESCE(SUM(cc.TangCa), 0)')
+                    ->whereColumn('cc.MaNV', 'bl.MaNV')->whereColumn('cc.MaCS', 'nv.MaCS')
+                    ->whereRaw('cc.Ngay BETWEEN bl.KyLuong AND LAST_DAY(bl.KyLuong)')
+                    ->whereNotNull('cc.GioVao')->whereNotNull('cc.GioRa')->whereNull('cc.LoaiNghi');
+            }, 'GioTangCa')
             ->orderByDesc('bl.KyLuong')
             ->orderBy('nv.HoTen');
 

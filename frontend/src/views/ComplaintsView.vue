@@ -11,6 +11,9 @@ const statuses = {
   'Da xu ly': 'Đã xử lý',
   'Da dong': 'Đã đóng',
 }
+const actions = { 'Moi tiep nhan': 'Tiếp nhận', 'Dang xu ly': 'Ghi nhận kết quả', 'Da xu ly': 'Đóng phiếu' }
+const canCreate = ref(false)
+const readOnly = computed(() => !canResolve.value || !transitions[current.value?.TrangThai])
 const transitions = {
   'Moi tiep nhan': 'Dang xu ly',
   'Dang xu ly': 'Da xu ly',
@@ -37,7 +40,8 @@ async function initialize() {
   error.value = ''
   try {
     const response = await api.openList('/branches')
-    branches.value = Array.isArray(response.data) ? response.data : response.data?.data || []
+    const list = Array.isArray(response.data) ? response.data : response.data?.data || []
+    branches.value = list.filter(x => Number(x.MaCS) === Number(props.user.MaCS))
     branchId.value = String(branches.value.find(x => String(x.MaCS) === String(props.user?.MaCS))?.MaCS || branches.value[0]?.MaCS || '')
     await changeBranch(true)
   } catch (e) {
@@ -71,11 +75,16 @@ async function loadRows(opening = false) {
       q: q.value.trim() || undefined, page: page.value, per_page: perPage,
     } })
     if (id !== requestId) return
+    canCreate.value = !!response.data.canCreate
     const paginator = response.data?.data || response.data
+    if (page.value > Number(paginator.last_page || 1)) {
+      page.value = Math.max(1, Number(paginator.last_page || 1))
+      return loadRows()
+    }
     rows.value = Array.isArray(paginator) ? paginator : paginator?.data || []
     total.value = Number(paginator?.total ?? rows.value.length)
     lastPage.value = Math.max(1, Number(paginator?.last_page || 1))
-  } catch (e) { if (id === requestId) { error.value = message(e); rows.value = []; total.value = 0 } }
+  } catch (e) { if (id === requestId) { canCreate.value = false; error.value = message(e); rows.value = []; total.value = 0 } }
   finally { if (id === requestId) loading.value = false }
 }
 function applyFilter() { page.value = 1; loadRows() }
@@ -91,7 +100,7 @@ async function createComplaint() {
 }
 function openEdit(row) { current.value = row; resolution.value = row.HuongXuLy || ''; editOpen.value = true; error.value = ''; success.value = '' }
 async function updateComplaint() {
-  if (!current.value) return
+  if (!current.value || readOnly.value) return
   saving.value = true; error.value = ''
   try {
     await api.put(`/complaints/${current.value.MaKN}`, {
@@ -119,9 +128,10 @@ useResume(() => {
   <div class="complaints-page">
     <header class="heading">
       <div><p class="eyebrow">UC2.5 · PHÂN HỆ ORDER / PHỤC VỤ</p><h1>Phiếu khiếu nại & sự cố</h1><p>Tiếp nhận theo bàn, theo dõi xử lý và nhật ký tại từng cơ sở.</p></div>
-      <button class="btn primary" @click="openCreate">+ Tạo phiếu khiếu nại</button>
+      <button class="btn primary" :disabled="!canCreate || loading" @click="openCreate">+ Tạo phiếu khiếu nại</button>
     </header>
-    <div v-if="error" class="alert error" role="alert">{{ error }}</div>
+    <p v-if="!loading && !canCreate && !error" class="hint">Cần liên kết tài khoản với nhân viên đang làm tại cơ sở để tạo phiếu.</p>
+    <div v-if="error && !editOpen && !createOpen" class="alert error" role="alert">{{ error }}</div>
     <div v-if="success" class="alert success" role="status">{{ success }}</div>
     <section class="panel">
       <div class="filters">
@@ -140,7 +150,7 @@ useResume(() => {
               <td class="desc">{{ row.MoTa }}<small v-if="row.HuongXuLy">Đã ghi hướng xử lý: {{ row.HuongXuLy }}</small></td>
               <td>{{ dateTime(row.ThoiGianTiepNhan) }}</td><td>{{ row.NguoiTiepNhan || '—' }}</td>
               <td><span class="tag">{{ statuses[row.TrangThai] || row.TrangThai }}</span></td>
-              <td><button v-if="canResolve && transitions[row.TrangThai]" class="btn small" @click="openEdit(row)">Xử lý</button><span v-else>—</span></td>
+              <td><button class="btn small" @click="openEdit(row)">{{ (canResolve && actions[row.TrangThai]) || 'Xem chi tiết' }}</button></td>
             </tr>
             <tr v-if="!rows.length"><td colspan="7" class="empty">{{ loading ? 'Đang tải...' : 'Chưa có phiếu khiếu nại.' }}</td></tr>
           </tbody>
@@ -153,16 +163,19 @@ useResume(() => {
     </section>
     <div v-if="createOpen" class="overlay" @click.self="createOpen = false">
       <form class="modal" @submit.prevent="createComplaint"><h2>Tạo phiếu khiếu nại</h2><p>Nhân viên tiếp nhận được lấy từ tài khoản đăng nhập.</p>
+        <p v-if="error" role="alert" class="alert error">{{ error }}</p>
         <label>Bàn liên quan<select v-model="createForm.MaBan" required><option value="">Chọn bàn</option><option v-for="b in tables" :key="b.MaBan" :value="String(b.MaBan)">Bàn {{ b.SoBan }} · {{ b.TenKV }}</option></select></label>
         <label>Nội dung phản ánh<textarea v-model="createForm.MoTa" required minlength="5" maxlength="5000" rows="5"></textarea></label>
         <div class="actions"><button type="button" class="btn" @click="createOpen=false">Hủy</button><button class="btn primary" :disabled="saving">{{ saving ? 'Đang lưu...' : 'Tạo phiếu' }}</button></div>
       </form>
     </div>
     <div v-if="editOpen && current" class="overlay" @click.self="editOpen = false">
-      <form class="modal" @submit.prevent="updateComplaint"><h2>Cập nhật phiếu #{{ current.MaKN }}</h2>
-        <p>{{ statuses[current.TrangThai] }} → <strong>{{ statuses[transitions[current.TrangThai]] }}</strong></p>
-        <label>Hướng xử lý<textarea v-model="resolution" maxlength="5000" rows="5" placeholder="Ghi cách giải quyết, kết quả..." :required="['Da xu ly','Da dong'].includes(transitions[current.TrangThai])"></textarea></label>
-        <div class="actions"><button type="button" class="btn" @click="editOpen=false">Hủy</button><button class="btn primary" :disabled="saving">{{ saving ? 'Đang lưu...' : 'Xác nhận' }}</button></div>
+      <form class="modal" @submit.prevent="updateComplaint"><h2>Phiếu #{{ current.MaKN }}</h2>
+        <p v-if="error" role="alert" class="alert error">{{ error }}</p>
+        <p class="desc">Bàn {{ current.SoBan }} · {{ current.MoTa }}</p>
+        <p>{{ statuses[current.TrangThai] }} <strong v-if="!readOnly">→ {{ statuses[transitions[current.TrangThai]] }}</strong></p>
+        <label>Hướng xử lý<textarea v-model="resolution" :readonly="readOnly" maxlength="5000" rows="5" placeholder="Ghi cách giải quyết, kết quả..." :required="['Da xu ly','Da dong'].includes(transitions[current.TrangThai])"></textarea></label>
+        <div class="actions"><button type="button" class="btn" @click="editOpen=false">{{ readOnly ? 'Đóng' : 'Hủy' }}</button><button v-if="!readOnly" class="btn primary" :disabled="saving">{{ saving ? 'Đang lưu...' : actions[current.TrangThai] }}</button></div>
       </form>
     </div>
   </div>

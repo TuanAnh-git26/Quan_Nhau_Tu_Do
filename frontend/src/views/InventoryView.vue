@@ -512,6 +512,7 @@ async function saveIssue() {
 }
 
 function openStocktake() {
+  error.value = ''
   stocktakeForm.value = {
     MaCS: branchId.value,
     MaNV: employeeId.value,
@@ -529,7 +530,7 @@ async function saveStocktake() {
       MaCS: Number(branchId.value),
       MaNV: Number(stocktakeForm.value.MaNV || employeeId.value),
       items: stocktakeForm.value.items.map(item => ({
-        MaNL: Number(item.MaNL), SoLuongThucTe: Number(item.SoLuongThucTe)
+        MaNL: Number(item.MaNL), SoLuongSoSach: item.SoLuongSoSach, SoLuongThucTe: Number(item.SoLuongThucTe)
       }))
     })
     modal.value = ''
@@ -668,10 +669,10 @@ useResume(async () => {
     </section>
 
     <section class="quick-grid inventory-quick-grid">
-      <button class="quick-card" @click="openPO"><span class="quick-icon">＋</span><span><strong>Tạo đơn mua hàng</strong><small>Lập PO và trình duyệt nhà cung cấp</small></span><span class="quick-arrow">›</span></button>
-      <button class="quick-card" @click="openReceipt"><span class="quick-icon">↓</span><span><strong>Lập phiếu nhập kho</strong><small>Ghi nhận hàng nhận và lô nguyên liệu</small></span><span class="quick-arrow">›</span></button>
-      <button class="quick-card" @click="openIssue"><span class="quick-icon">↑</span><span><strong>Xuất kho FIFO</strong><small>Xuất lô cũ trước, loại lô hết hạn</small></span><span class="quick-arrow">›</span></button>
-      <button class="quick-card" @click="openStocktake"><span class="quick-icon">✓</span><span><strong>Lập phiếu kiểm kê</strong><small>Đối chiếu tồn sổ sách và thực tế</small></span><span class="quick-arrow">›</span></button>
+      <button v-if="buying" class="quick-card" @click="openPO"><span class="quick-icon">＋</span><span><strong>Tạo đơn mua hàng</strong><small>Lập PO và trình duyệt nhà cung cấp</small></span><span class="quick-arrow">›</span></button>
+      <button v-if="can('UC4.2')" class="quick-card" @click="openReceipt"><span class="quick-icon">↓</span><span><strong>Lập phiếu nhập kho</strong><small>Ghi nhận hàng nhận và lô nguyên liệu</small></span><span class="quick-arrow">›</span></button>
+      <button v-if="can('UC4.3')" class="quick-card" @click="openIssue"><span class="quick-icon">↑</span><span><strong>Xuất kho FIFO</strong><small>Xuất lô cũ trước, loại lô hết hạn</small></span><span class="quick-arrow">›</span></button>
+      <button v-if="can('UC4.4')" class="quick-card" @click="openStocktake"><span class="quick-icon">✓</span><span><strong>Lập phiếu kiểm kê</strong><small>Đối chiếu tồn sổ sách và thực tế</small></span><span class="quick-arrow">›</span></button>
     </section>
   </template>
 
@@ -891,9 +892,10 @@ useResume(async () => {
 
     <form v-else-if="modal === 'stocktake'" class="modal-card inventory-modal wide-modal" @submit.prevent="saveStocktake">
       <div class="modal-heading"><div><p class="eyebrow">KIỂM KÊ KHO</p><h2>Lập phiếu kiểm kê</h2></div><button type="button" class="close-btn" @click="modal = ''">×</button></div>
+      <p v-if="error" role="alert" class="alert error">{{ error }}</p>
       <label>Người kiểm kê <select v-model="stocktakeForm.MaNV" required><option value="">Chọn nhân viên</option><option v-for="item in activeEmployees" :key="item.MaNV" :value="String(item.MaNV)">{{ item.HoTen }}</option></select></label>
       <div class="table-wrap stocktake-table"><table><thead><tr><th>Nguyên liệu</th><th>Tồn sổ sách</th><th>Thực tế kiểm kê</th><th>Đơn vị</th></tr></thead><tbody>
-        <tr v-for="line in stocktakeForm.items" :key="line.MaNL"><td><strong>{{ line.TenNL }}</strong></td><td>{{ quantity(line.SoLuongSoSach) }}</td><td><input v-model.number="line.SoLuongThucTe" type="number" min="0" step="0.001" /></td><td>{{ line.DonViTinh }}</td></tr>
+        <tr v-for="line in stocktakeForm.items" :key="line.MaNL"><td><strong>{{ line.TenNL }}</strong></td><td>{{ quantity(line.SoLuongSoSach) }}</td><td><input v-model.number="line.SoLuongThucTe" required type="number" min="0" step="0.001" /></td><td>{{ line.DonViTinh }}</td></tr>
       </tbody></table></div>
       <div class="modal-actions"><button type="button" class="secondary-btn" @click="modal = ''">Hủy</button><button class="primary-btn" type="submit" :disabled="saving || !activeEmployees.length">{{ saving ? 'Đang lưu…' : 'Tạo phiếu kiểm kê nháp' }}</button></div>
     </form>

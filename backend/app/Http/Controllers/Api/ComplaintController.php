@@ -65,6 +65,8 @@ class ComplaintController extends Controller
 
         return response()->json([
             'message' => 'Đã tải danh sách khiếu nại.',
+            'canCreate' => DB::table('NHAN_VIEN')->where('MaNV', $request->user()->MaNV)
+                ->where('MaCS', $branchId)->where('TrangThai', 'Dang lam')->exists(),
             'data' => $query->paginate((int) ($data['per_page'] ?? 10)),
         ]);
     }

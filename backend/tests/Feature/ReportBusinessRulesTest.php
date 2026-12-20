@@ -267,7 +267,7 @@ class ReportBusinessRulesTest extends TestCase
     public function test_fifo_issue_uses_earliest_receipt_lot_first(): void
     {
         $branch = $this->branch();
-        $identity = $this->identity($branch, ['UC4.3']);
+        $identity = $this->identity($branch, ['UC4.3', 'UC4.4'], 'Kho');
         $this->signIn($identity, $branch);
         $supplier = DB::table('NHA_CUNG_CAP')->insertGetId([
             'TenNCC' => 'NCC kiểm thử ' . Str::random(7),
@@ -290,12 +290,26 @@ class ReportBusinessRulesTest extends TestCase
                 'DonGia' => 50000, 'HanSuDung' => '2099-12-31',
             ], 'MaCTPN');
         }
+        $draft = [
+            'MaCS' => $branch, 'MaNV' => $identity['employee'],
+            'items' => [['MaNL' => $ingredient, 'SoLuongThucTe' => 8, 'SoLuongSoSach' => 8]],
+        ];
+        $count = $this->postJson('/api/inventory/stocktakes', $draft)->assertCreated()->json('MaKK');
         $this->postJson('/api/inventory/issues', [
             'MaCS' => $branch, 'MaNV' => $identity['employee'], 'BoPhanNhan' => 'Bep',
             'items' => [['MaNL' => $ingredient, 'SoLuongXuat' => 4]],
         ])->assertCreated();
         $this->assertEquals(0, DB::table('CT_PHIEU_NHAP')->where('MaCTPN', $lots[0])->value('SoLuongCon'));
         $this->assertEquals(4, DB::table('CT_PHIEU_NHAP')->where('MaCTPN', $lots[1])->value('SoLuongCon'));
+        $this->postJson("/api/inventory/stocktakes/$count/confirm")->assertUnprocessable();
+        $this->assertDatabaseHas('PHIEU_KIEM_KE', ['MaKK' => $count, 'TrangThai' => 'Nhap']);
+        $this->assertEquals(4, DB::table('CT_PHIEU_NHAP')->where('MaNL', $ingredient)->sum('SoLuongCon'));
+        $this->postJson('/api/inventory/stocktakes', $draft)->assertUnprocessable();
+        $draft['items'][0]['SoLuongSoSach'] = 4;
+        $fresh = $this->postJson('/api/inventory/stocktakes', $draft)->assertCreated()->json('MaKK');
+        $this->postJson("/api/inventory/stocktakes/$fresh/confirm")->assertSuccessful();
+        // Tổng lại bằng 8 nhưng các lô đã thay đổi.
+        $this->postJson("/api/inventory/stocktakes/$count/confirm")->assertUnprocessable();
     }
 
     public function test_cooking_item_cancellation_requires_supervisor_and_records_audit(): void
@@ -330,6 +344,7 @@ class ReportBusinessRulesTest extends TestCase
         $this->signIn($waiter, $branch);
         $table = $this->table($branch);
         $foreignTable = $this->table($otherBranch);
+        $this->getJson("/api/complaints?MaCS=$branch")->assertOk()->assertJsonPath('canCreate', true);
 
         $this->postJson('/api/complaints', [
             'MaBan' => $foreignTable, 'MoTa' => 'Khách phản ánh lâu nhận món',
@@ -523,6 +538,16 @@ class ReportBusinessRulesTest extends TestCase
         $record = DB::table('CHAM_CONG')->insertGetId(['MaNV'=>$employee,'MaCS'=>$branch,'MaCa'=>$shift,'Ngay'=>$month],'MaCC');
         $this->postJson($url)->assertUnprocessable()->assertJsonValidationErrors('ChamCong');
         DB::table('CHAM_CONG')->where('MaCC',$record)->update(['GioVao'=>"$month 08:00", 'GioRa'=>"$month 12:00"]);
+        $second = DB::table('CA_LAM')->insertGetId([
+            'TenCa' => 'Chiều', 'MaCS' => $branch, 'GioVao' => '13:00', 'GioRa' => '17:00',
+        ]);
+        DB::table('CHAM_CONG')->insert([
+            'MaNV' => $employee, 'MaCS' => $branch, 'MaCa' => $second, 'Ngay' => $month,
+            'GioVao' => "$month 13:00", 'GioRa' => "$month 18:00", 'TangCa' => 1,
+        ]);
+        $rows = $this->getJson("/api/hr/payrolls?MaCS=$branch&KyLuong=$month")->assertOk();
+        $this->assertEquals(1, $rows->json('data.0.NgayCong'));
+        $this->assertEquals(1, $rows->json('data.0.GioTangCa'));
         $this->postJson($url)->assertOk();
         $this->assertDatabaseHas('BANG_LUONG',['MaBL'=>$id,'TrangThai'=>'Da chot']);
         $this->assertDatabaseHas('NHAT_KY',['MaTK'=>$accountant['account'],'HanhDong'=>'Chot bang luong']);
@@ -543,5 +568,75 @@ class ReportBusinessRulesTest extends TestCase
         $this->getJson($url)->assertOk()->assertJsonCount(10, 'data')->assertJsonPath('counts.pending', 11);
         $this->getJson($url . '&page=2')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.MaCTOrder', $line);
         $this->getJson($url . '&q=SpecialTestDish')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.MaCTOrder', $line);
+    }
+
+    public function test_vouchers_require_a_different_reviewer_and_draft_promotions_can_be_cancelled(): void
+    {
+        $branch = $this->branch();
+        $maker = $this->identity($branch, ['UC7.1'], 'Ke toan');
+        $other = $this->identity($branch, ['UC7.1'], 'Ke toan');
+        $this->signIn($maker, $branch);
+        $id = $this->postJson('/api/finance/vouchers', [
+            'MaCS' => $branch, 'MaNV' => $maker['employee'], 'Loai' => 'Chi',
+            'NoiDung' => 'Chi mua trà', 'SoTien' => 100000,
+        ])->assertCreated()->json('MaPhieuThuChi');
+        $url = "/api/finance/vouchers/$id/review";
+        $review = ['TrangThai' => 'Da duyet', 'MaNVDuyet' => $maker['employee']];
+        $this->postJson($url, $review)->assertUnprocessable();
+        $review['MaNVDuyet'] = $other['employee'];
+        $this->postJson($url, $review)->assertForbidden();
+        $this->signIn($other, $branch);
+        $this->postJson($url, $review)->assertOk();
+
+        $marketing = $this->identity($branch, ['UC7.3'], 'Marketing');
+        $this->signIn($marketing, $branch);
+        $km = $this->postJson('/api/finance/promotions', [
+            'TenKM' => 'Trà chiều', 'HinhThuc' => 'Phan tram', 'GiaTri' => 5,
+            'NgayBD' => '2026-11-15', 'NgayKT' => '2026-12-15', 'NganSach' => 500000,
+        ])->assertCreated()->json('MaKM');
+        $this->postJson("/api/finance/promotions/$km/status", ['TrangThai' => 'Da huy'])->assertOk();
+        $this->assertDatabaseHas('KHUYEN_MAI', ['MaKM' => $km, 'TrangThai' => 'Da huy']);
+    }
+
+    public function test_support_requires_assignment_and_feedback_before_closing(): void
+    {
+        $branch = $this->branch();
+        $sender = $this->identity($branch, ['UC8.5'], 'Phuc vu');
+        $tech = $this->identity($branch, ['UC8.5'], 'IT');
+        $this->signIn($sender, $branch);
+        $id = $this->postJson('/api/system/tickets', [
+            'MaCS' => $branch, 'MucUuTien' => 'Thap', 'MoTaSuCo' => 'Kiểm tra máy in',
+        ])->assertCreated()->json('data.MaTicket');
+        $url = "/api/system/tickets/$id";
+        $this->putJson($url, ['TrangThai' => 'Da dong'])->assertForbidden();
+        $this->signIn($tech, $branch);
+        $this->putJson($url, ['TrangThai' => 'Dang xu ly'])->assertUnprocessable();
+        $handler = ['MaNVXuLy' => $tech['employee']];
+        $this->putJson($url, $handler + ['TrangThai' => 'Da dong'])->assertUnprocessable();
+        $this->putJson($url, $handler + ['TrangThai' => 'Dang xu ly'])->assertOk();
+        $this->putJson($url, $handler + ['TrangThai' => 'Cho phan hoi'])->assertOk();
+        $this->signIn($sender, $branch);
+        $row = $this->getJson('/api/system/tickets')->assertOk()->json('data.0');
+        $this->assertNotEmpty($row['NguoiGui']);
+        $this->assertNotEmpty($row['NguoiXuLy']);
+        $this->putJson($url, ['TrangThai' => 'Da dong'])->assertOk();
+        $this->assertDatabaseHas('TICKET_HO_TRO', $handler + ['MaTicket' => $id, 'TrangThai' => 'Da dong']);
+        $this->putJson($url, ['TrangThai' => 'Dang xu ly'])->assertForbidden();
+    }
+
+    public function test_shift_handover_rejects_a_stale_cash_total(): void
+    {
+        $branch = $this->branch();
+        $user = $this->identity($branch, ['UC5.6'], 'Thu ngan');
+        $this->signIn($user, $branch);
+        $shift = DB::table('CA_LAM')->insertGetId([
+            'TenCa' => 'Sáng', 'MaCS' => $branch, 'GioVao' => '08:00', 'GioRa' => '12:00',
+        ]);
+        $data = ['MaCS' => $branch, 'MaCa' => $shift, 'NgayCa' => '2026-11-14',
+            'MaNVBanGiao' => $user['employee'], 'TienMatThucTe' => 0, 'TienMatDuKien' => 100000];
+        $this->postJson('/api/cashier/shift-reports', $data)->assertUnprocessable()->assertJsonValidationErrors('TienMatDuKien');
+        $this->assertDatabaseMissing('BAO_CAO_CUOI_CA', ['MaCa' => $shift]);
+        $data['TienMatDuKien'] = 0;
+        $this->postJson('/api/cashier/shift-reports', $data)->assertSuccessful();
     }
 }

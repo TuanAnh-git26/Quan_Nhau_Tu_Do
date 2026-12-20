@@ -18,7 +18,6 @@ const branch = ref(String(props.user.MaCS || '')), month = ref(new Date().toLoca
 const contextError = ref('')
 const rows = ref([]), total = ref(0), page = ref(1), pageSize = PAGE_SIZE, dashboard = ref({})
 const busy = ref(false), error = ref(''), success = ref(''), editing = ref(false), form = ref({})
-const attendanceTotals = ref({})
 const payrollWarnings = ref([])
 const tabName = computed(() => tabs.find(x => x.id === tab.value)?.name || 'Chức danh / vị trí')
 const money = value => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).format(Number(value || 0))
@@ -50,35 +49,8 @@ function result(value) {
 const err = e => Object.values(e?.response?.data?.errors || {}).flat().join(' ') || e?.response?.data?.message || e?.message || 'Không thể thực hiện thao tác.'
 const format = (key, value) => ['LuongCoBan','PhuCap','Thuong','KhauTru','ThucLinh'].includes(key) ? money(value) : (key === 'TrangThai' ? status(value) : (value ?? '—'))
 function cellText(key, row) {
-  if (key === 'NgayCong') return attendanceTotals.value[row.MaNV]?.days ?? '—'
-  if (key === 'GioTangCa') return attendanceTotals.value[row.MaNV]?.overtime ?? '—'
+  if (key === 'GioTangCa') return Number(row.GioTangCa ?? 0)
   return format(key, row[key])
-}
-async function getPayrollAttendance() {
-  attendanceTotals.value = {}
-  if (tab.value !== 'payrolls' || !branch.value) return
-  const [year, mm] = month.value.split('-').map(Number)
-  const start = `${year}-${String(mm).padStart(2, '0')}-01`
-  const end = `${year}-${String(mm).padStart(2, '0')}-${String(new Date(year, mm, 0).getDate()).padStart(2, '0')}`
-  const result = {}
-  // API trả dữ liệu phân trang: không lấy riêng trang đầu rồi báo ngày công sai.
-  for (let p = 1; p <= 30; p++) {
-    const { data } = await api.get('/hr/attendance', {
-      params: { MaCS: branch.value, TuNgay: start, DenNgay: end, page: p, per_page: 100 }
-    })
-    for (const x of data.data || []) {
-      const id = x.MaNV
-      result[id] ||= { days: 0, overtime: 0 }
-      if (x.GioVao && x.GioRa) result[id].days++
-      result[id].overtime += Number(x.TangCa || 0)
-    }
-    if (p >= Number(data.last_page || 1)) break
-    if (p === 30) {
-      payrollWarnings.value.push('Có hơn 3.000 lượt chấm công; chỉ mới tổng hợp tối đa 30 trang. Vui lòng thu hẹp bộ lọc.')
-    }
-  }
-  for (const x of Object.values(result)) x.overtime = Math.round(x.overtime * 100) / 100
-  attendanceTotals.value = result
 }
 function emptyForm() {
   return tab.value === 'payrolls' ? { PhuCap: 0, Thuong: 0, KhauTru: 0 } :
@@ -115,7 +87,6 @@ async function load(opening = false) {
   const id = ++requestId
   busy.value = true
   error.value = ''
-  payrollWarnings.value = []
   try {
     const params = { page: page.value, per_page: pageSize }
     if (branch.value && tab.value !== 'positions') params.MaCS = branch.value
@@ -137,10 +108,6 @@ async function load(opening = false) {
       ? paged.data.slice((page.value - 1) * pageSize, page.value * pageSize)
       : paged.data
     total.value = paged.total
-    if (tab.value === 'payrolls') {
-      try { await getPayrollAttendance() }
-      catch (e) { payrollWarnings.value.push('Không tổng hợp được chấm công: ' + err(e)) }
-    }
   } catch (e) {
     if (id !== requestId) return
     error.value = 'Không tải được ' + tabName.value + ': ' + err(e); rows.value = []; total.value = 0
@@ -212,6 +179,7 @@ async function action(row, actionName, inputValue) {
   } catch(e) { error.value = err(e) } finally { busy.value = false }
 }
 async function generatePayroll() {
+  payrollWarnings.value = []
   if (!confirm('Tạo bảng lương nháp cho các nhân viên trong kỳ đã chọn?')) return
   busy.value = true; error.value = ''
   try {
@@ -220,6 +188,7 @@ async function generatePayroll() {
   } catch(e) { error.value = err(e) } finally { busy.value = false }
 }
 watch([tab, branch, month], async () => {
+  payrollWarnings.value = []
   rows.value = []
   editing.value = false
   if (page.value !== 1) page.value = 1
@@ -288,9 +257,13 @@ useResume(() => {
             <button v-if="tab==='employees'" class="rounded border px-2 py-1" @click="action(row,'status')">Trạng thái</button>
             <button v-if="tab==='positions'" class="rounded border px-2 py-1 text-rose-600" @click="action(row,'delete')">Xóa</button>
             <button v-if="tab==='contracts' && row.TrangThai==='Hieu luc'" class="rounded border px-2 py-1" @click="action(row,'end')">Kết thúc</button>
-            <button v-if="tab==='shifts'" class="rounded border px-2 py-1" @click="action(row,'disable')">Ngừng ca</button>
+            <button v-if="tab==='shifts' && row.TrangThai==='Dang hoat dong'" class="rounded border px-2 py-1" @click="action(row,'disable')">Ngừng ca</button>
             <template v-if="tab==='attendance'"><button v-if="!row.GioVao && !row.LoaiNghi" class="rounded border px-2 py-1" @click="action(row,'in')">Vào ca</button><button v-if="row.GioVao && !row.GioRa" class="rounded border px-2 py-1" @click="action(row,'out')">Ra ca</button></template>
-            <template v-if="tab==='payrolls'"><button v-if="props.user.TenVaiTro==='Nhan su' && ['Nhap','Can dieu chinh'].includes(row.TrangThai)" class="rounded border px-2 py-1" @click="open(row)">Sửa tiền</button><button v-if="props.user.TenVaiTro==='Nhan su' && ['Nhap','Can dieu chinh'].includes(row.TrangThai)" class="rounded border px-2 py-1" @click="action(row,'submit')">Trình</button><button v-if="props.user.TenVaiTro==='Ke toan' && row.TrangThai==='Cho ke toan'" class="rounded border px-2 py-1" @click="action(row,'return')">Trả lại</button><button v-if="props.user.TenVaiTro==='Ke toan' && row.TrangThai==='Cho ke toan'" class="rounded border px-2 py-1" @click="action(row,'approve')">Chốt</button></template>
+            <template v-if="tab==='payrolls'">
+              <span v-if="row.TrangThai==='Da chot'">Đã chốt</span>
+              <span v-else-if="row.TrangThai==='Cho ke toan' && props.user.TenVaiTro!=='Ke toan'">Chờ Kế toán</span>
+              <span v-else-if="row.TrangThai!=='Cho ke toan' && props.user.TenVaiTro!=='Nhan su'">Chờ Nhân sự</span>
+              <button v-if="props.user.TenVaiTro==='Nhan su' && ['Nhap','Can dieu chinh'].includes(row.TrangThai)" class="rounded border px-2 py-1" @click="open(row)">Sửa tiền</button><button v-if="props.user.TenVaiTro==='Nhan su' && ['Nhap','Can dieu chinh'].includes(row.TrangThai)" class="rounded border px-2 py-1" @click="action(row,'submit')">Trình</button><button v-if="props.user.TenVaiTro==='Ke toan' && row.TrangThai==='Cho ke toan'" class="rounded border px-2 py-1" @click="action(row,'return')">Trả lại</button><button v-if="props.user.TenVaiTro==='Ke toan' && row.TrangThai==='Cho ke toan'" class="rounded border px-2 py-1" @click="action(row,'approve')">Chốt</button></template>
           </div></td>
         </tr><tr v-if="!rows.length"><td :colspan="columns.length+1" class="p-8 text-center text-slate-500">{{ busy ? 'Đang tải...' : 'Không có dữ liệu.' }}</td></tr></tbody>
       </table></div>

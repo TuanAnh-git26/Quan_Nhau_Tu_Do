@@ -845,6 +845,7 @@ class CashierController extends Controller
             'MaCS' => ['required', 'integer', 'exists:CO_SO,MaCS'],
             'MaCa' => ['required', 'integer', 'exists:CA_LAM,MaCa'],
             'NgayCa' => ['required', 'date'],
+            'TienMatDuKien' => ['sometimes', 'numeric', 'min:0'],
             'TienMatThucTe' => ['required', 'numeric', 'min:0'],
             'MaNVBanGiao' => ['required', 'integer', 'exists:NHAN_VIEN,MaNV'],
         ]);
@@ -863,6 +864,9 @@ class CashierController extends Controller
             }
 
             $summary = $this->buildShiftSummary((int) $data['MaCS'], (int) $data['MaCa'], $data['NgayCa']);
+            if (isset($data['TienMatDuKien']) && round((float) $data['TienMatDuKien'], 2) !== $summary['TienMatHeThong']) {
+                throw ValidationException::withMessages(['TienMatDuKien' => 'Tiền mặt đã thay đổi. Hãy tải số liệu ca và kiểm đếm lại.']);
+            }
             $actualCash = round((float) $data['TienMatThucTe'], 2);
             $cashDifference = round($actualCash - (float) $summary['TienMatHeThong'], 2);
 

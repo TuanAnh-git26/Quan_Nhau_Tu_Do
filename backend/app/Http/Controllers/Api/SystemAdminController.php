@@ -197,10 +197,19 @@ class SystemAdminController extends Controller
     public function tickets(Request $request)
     {
         $data = $request->validate(['MaCS' => ['nullable', 'integer', 'exists:CO_SO,MaCS']]);
-        $query = DB::table('TICKET_HO_TRO')->orderByDesc('MaTicket');
-        if (!empty($data['MaCS'])) $query->where('MaCS', $data['MaCS']);
+        $query = DB::table('TICKET_HO_TRO as t')
+            ->leftJoin('TAI_KHOAN as tk', 'tk.MaTK', '=', 't.MaTKGui')
+            ->leftJoin('NHAN_VIEN as gui', 'gui.MaNV', '=', 'tk.MaNV')
+            ->leftJoin('NHAN_VIEN as xl', 'xl.MaNV', '=', 't.MaNVXuLy')
+            ->select('t.*', 'xl.HoTen as NguoiXuLy')
+            ->selectRaw('COALESCE(gui.HoTen, tk.TenDangNhap) as NguoiGui')
+            ->orderByDesc('t.MaTicket');
+        if (!empty($data['MaCS'])) $query->where('t.MaCS', $data['MaCS']);
         if ($request->user()->TenVaiTro !== 'Quan tri he thong') {
-            $query->where('MaCS', (int) $request->session()->get('qntd_branch_id'));
+            $query->where('t.MaCS', (int) $request->session()->get('qntd_branch_id'));
+            if ($request->user()->TenVaiTro !== 'IT') {
+                $query->where('t.MaTKGui', $request->user()->MaTK);
+            }
         }
         return response()->json($query->paginate(10));
     }
@@ -226,22 +235,36 @@ class SystemAdminController extends Controller
 
     public function updateTicket(Request $request, int $id)
     {
+        $actor = $request->user();
+        $support = in_array($actor->TenVaiTro, ['IT', 'Quan tri he thong'], true);
         $data = $request->validate([
-            'TrangThai' => ['required', Rule::in(['Moi', 'Dang xu ly', 'Cho phan hoi', 'Da dong'])],
+            'TrangThai' => ['required', Rule::in(['Dang xu ly', 'Cho phan hoi', 'Da dong'])],
             'MaNVXuLy' => ['nullable', 'integer', 'exists:NHAN_VIEN,MaNV'],
         ]);
-        DB::transaction(function () use ($request, $id, $data) {
-            $ticket = DB::table('TICKET_HO_TRO')->where('MaTicket', $id)
-                ->lockForUpdate()->first();
+        DB::transaction(function () use ($request, $id, $data, $actor, $support) {
+            $ticket = DB::table('TICKET_HO_TRO')->where('MaTicket', $id)->lockForUpdate()->first();
             abort_unless($ticket, 404);
-            if (!empty($data['MaNVXuLy'])) {
-                $employee = DB::table('NHAN_VIEN')->where('MaNV', $data['MaNVXuLy'])->first();
-                if (!$employee || (int) $employee->MaCS !== (int) $ticket->MaCS) {
-                    throw ValidationException::withMessages(['MaNVXuLy' => 'Người xử lý phải thuộc cùng cơ sở.']);
-                }
+            if (!$support) {
+                abort_unless((int) $ticket->MaTKGui === (int) $actor->MaTK && $ticket->TrangThai === 'Cho phan hoi',
+                    403, 'Chỉ được phản hồi yêu cầu của mình đang chờ phản hồi.');
+                $data['MaNVXuLy'] = $ticket->MaNVXuLy;
+            }
+            $next = [
+                'Moi' => ['Dang xu ly'],
+                'Dang xu ly' => ['Cho phan hoi'],
+                'Cho phan hoi' => ['Dang xu ly', 'Da dong'],
+            ];
+            if (!in_array($data['TrangThai'], $next[$ticket->TrangThai] ?? [], true)) {
+                throw ValidationException::withMessages(['TrangThai' => 'Trạng thái đã thay đổi hoặc không đúng quy trình. Hãy tải lại phiếu.']);
+            }
+            $handler = $data['MaNVXuLy'] ?? null;
+            if (!$handler || !DB::table('NHAN_VIEN')->where('MaNV', $handler)
+                ->where('MaCS', $ticket->MaCS)->where('TrangThai', 'Dang lam')->exists()) {
+                throw ValidationException::withMessages(['MaNVXuLy' => 'Cần nhân viên xử lý đang làm việc cùng cơ sở.']);
             }
             DB::table('TICKET_HO_TRO')->where('MaTicket', $id)->update($data);
-            $this->audit($request, 'Cap nhat ticket', 'TICKET_HO_TRO', 'Ticket #'.$id);
+            $this->audit($request, 'Cap nhat ticket', 'TICKET_HO_TRO',
+                "Ticket #$id: $ticket->TrangThai → {$data['TrangThai']}, NV #$handler");
         });
         return response()->json(['message' => 'Đã cập nhật yêu cầu hỗ trợ.']);
     }

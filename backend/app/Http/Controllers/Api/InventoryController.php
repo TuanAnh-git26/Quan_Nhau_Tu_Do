@@ -91,19 +91,20 @@ class InventoryController extends Controller
         ]);
     }
 
-    private function stockForIngredient(int $branchId, int $ingredientId, bool $lock = false): float
+    private function stocktakeLots(int $branch, int $ingredient)
     {
-        $query = DB::table('CT_PHIEU_NHAP as ct')
+        // Kể cả lô đã hết để phát hiện nhập và xuất bù nhau giữa hai lần kiểm tra.
+        return DB::table('CT_PHIEU_NHAP as ct')
             ->join('PHIEU_NHAP_KHO as pn', 'pn.MaPN', '=', 'ct.MaPN')
-            ->where('pn.MaCS', $branchId)
-            ->where('pn.TrangThai', 'Da xac nhan')
-            ->where('ct.MaNL', $ingredientId);
+            ->where('pn.MaCS', $branch)->where('pn.TrangThai', 'Da xac nhan')
+            ->where('ct.MaNL', $ingredient)
+            ->orderByDesc('pn.NgayNhap')->orderByDesc('ct.MaCTPN')
+            ->lockForUpdate()->get(['ct.MaCTPN', 'ct.SoLuongCon', 'ct.DonGia']);
+    }
 
-        if ($lock) {
-            $query->lockForUpdate();
-        }
-
-        return (float) $query->sum('ct.SoLuongCon');
+    private function lotSnapshot($lots): string
+    {
+        return hash('sha256', $lots->pluck('SoLuongCon', 'MaCTPN')->toJson());
     }
 
     private function ingredientRows(Request $request)
@@ -1097,6 +1098,7 @@ class InventoryController extends Controller
             'MaNV' => ['required', 'integer', 'exists:NHAN_VIEN,MaNV'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.MaNL' => ['required', 'integer', 'distinct', 'exists:NGUYEN_LIEU,MaNL'],
+            'items.*.SoLuongSoSach' => ['sometimes', 'numeric', 'min:0'],
             'items.*.SoLuongThucTe' => ['required', 'numeric', 'min:0'],
         ]);
 
@@ -1112,12 +1114,17 @@ class InventoryController extends Controller
             ], 'MaKK');
 
             foreach ($data['items'] as $item) {
-                $book = $this->stockForIngredient((int) $data['MaCS'], (int) $item['MaNL']);
+                $lots = $this->stocktakeLots((int) $data['MaCS'], (int) $item['MaNL']);
+                $book = (float) $lots->sum('SoLuongCon');
+                if (isset($item['SoLuongSoSach']) && abs($book - $item['SoLuongSoSach']) > 0.0001) {
+                    throw ValidationException::withMessages(['items' => "Tồn nguyên liệu #{$item['MaNL']} đã thay đổi. Hãy tải lại và kiểm đếm lại."]);
+                }
                 $actual = (float) $item['SoLuongThucTe'];
                 DB::table('CT_PHIEU_KIEM_KE')->insert([
                     'MaKK' => $countId,
                     'MaNL' => $item['MaNL'],
                     'SoLuongSoSach' => $book,
+                    'DauVetLo' => $this->lotSnapshot($lots),
                     'SoLuongThucTe' => $actual,
                     'ChenhLech' => $actual - $book,
                 ]);
@@ -1164,25 +1171,17 @@ class InventoryController extends Controller
             $positiveAdjustments = [];
 
             foreach ($items as $item) {
-                $lots = DB::table('CT_PHIEU_NHAP as ct')
-                    ->join('PHIEU_NHAP_KHO as pn', 'pn.MaPN', '=', 'ct.MaPN')
-                    ->where('pn.MaCS', $count->MaCS)
-                    ->where('pn.TrangThai', 'Da xac nhan')
-                    ->where('ct.MaNL', $item->MaNL)
-                    ->where('ct.SoLuongCon', '>', 0)
-                    ->orderByDesc('pn.NgayNhap')
-                    ->orderByDesc('ct.MaCTPN')
-                    ->lockForUpdate()
-                    ->get(['ct.MaCTPN', 'ct.SoLuongCon', 'ct.DonGia']);
-
+                $lots = $this->stocktakeLots($count->MaCS, $item->MaNL);
                 $book = (float) $lots->sum('SoLuongCon');
-                $actual = (float) $item->SoLuongThucTe;
-                $difference = $actual - $book;
-
-                DB::table('CT_PHIEU_KIEM_KE')->where('MaCTKK', $item->MaCTKK)->update([
-                    'SoLuongSoSach' => $book,
-                    'ChenhLech' => $difference,
-                ]);
+                if (abs($book - $item->SoLuongSoSach) > 0.0001 ||
+                    ($item->DauVetLo !== null && $item->DauVetLo !== $this->lotSnapshot($lots))) {
+                    $name = DB::table('NGUYEN_LIEU')->where('MaNL', $item->MaNL)->value('TenNL');
+                    throw ValidationException::withMessages([
+                        'items' => "Tồn kho $name đã biến động sau khi kiểm kê. Hãy kiểm đếm và lập phiếu mới.",
+                    ]);
+                }
+                $difference = (float) $item->SoLuongThucTe - $book;
+                $lots = $lots->where('SoLuongCon', '>', 0);
 
                 if ($difference < -0.0001) {
                     $toReduce = abs($difference);

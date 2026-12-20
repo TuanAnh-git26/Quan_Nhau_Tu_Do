@@ -508,15 +508,31 @@ async function mergeSelectedInvoices() {
   finally { busy.value = false }
 }
 function printReceipt() { window.print() }
+function resetShift() {
+  requests.summary++
+  shiftSummary.value = null
+  cashCounted.value = ''
+}
+watch([MaCa, shiftDate], () => {
+  const reload = activeTab.value === 'shift'
+  resetShift()
+  if (reload && shiftDate.value && MaCa.value && MaCS.value) void loadShiftSummary()
+}, { flush: 'sync' })
+
 async function loadShiftSummary(silent = false) {
+  if (!shiftDate.value) return
   if (!MaCS.value || !MaCa.value) return
   if (silent !== true) clearMessages()
   const request = ++requests.summary
   try {
     const { data } = await api.get('/cashier/shift-summary', { params: { MaCS: MaCS.value, MaCa: MaCa.value, NgayCa: shiftDate.value } })
     if (request !== requests.summary) return
+    if (shiftSummary.value && Number(data.TienMatHeThong) !== Number(shiftSummary.value.TienMatHeThong)) {
+      cashCounted.value = ''
+      notice.value = 'Tiền mặt hệ thống đã thay đổi. Vui lòng kiểm đếm lại.'
+    }
     shiftSummary.value = data
-  } catch (err) { if (request === requests.summary) error.value = messageFromException(err) }
+  } catch (err) { if (request === requests.summary) { resetShift(); error.value = messageFromException(err) } }
 }
 async function loadReports(page = 1) {
   if (!MaCS.value) return
@@ -529,11 +545,16 @@ async function loadReports(page = 1) {
 }
 async function closeShift() {
   if (!shiftSummary.value || !MaCS.value || !MaCa.value || !MaNV.value) return
-  if (!window.confirm('Xác nhận lập báo cáo và bàn giao ca?')) return
+  const summary = shiftSummary.value
+  if (busy.value || cashCounted.value === '' || Number(cashCounted.value) < 0 ||
+      String(summary.MaCa) !== String(MaCa.value) || summary.NgayCa !== shiftDate.value ||
+      String(summary.MaCS) !== String(MaCS.value)) return
+  const difference = Number(cashCounted.value) - Number(summary.TienMatHeThong)
+  if (!window.confirm(`Bàn giao ${summary.TenCa} ngày ${summary.NgayCa}?\nKiểm đếm ${money(cashCounted.value)} • Chênh lệch ${money(difference)}`)) return
   busy.value = true; clearMessages()
   try {
-    const { data } = await api.post('/cashier/shift-reports', { MaCS: Number(MaCS.value), MaCa: Number(MaCa.value), NgayCa: shiftDate.value, TienMatThucTe: Number(cashCounted.value), MaNVBanGiao: Number(MaNV.value) })
-    notice.value = data.message; cashCounted.value = ''; await loadReports(1)
+    const { data } = await api.post('/cashier/shift-reports', { MaCS: Number(MaCS.value), MaCa: Number(MaCa.value), NgayCa: shiftDate.value, TienMatDuKien: summary.TienMatHeThong, TienMatThucTe: Number(cashCounted.value), MaNVBanGiao: Number(MaNV.value) })
+    notice.value = data.message; resetShift(); await loadReports(1)
   } catch (err) { error.value = messageFromException(err) }
   finally { busy.value = false }
 }
@@ -557,6 +578,7 @@ function clearSelection() {
 }
 watch(MaCS, clearSelection)
 watch(MaNV, () => {
+  cashCounted.value = ''
   requests.order++
   requests.invoice++
   selectedOrder.value = selectedInvoice.value = null

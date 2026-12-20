@@ -19,7 +19,7 @@ class FinanceController extends Controller
     private function employee(int $id, int $branch): void
     {
         $actor = request()->user();
-        if ($actor && $actor->MaNV && (int) $actor->MaNV !== $id && $actor->TenVaiTro !== 'Quan tri he thong') {
+        if ((int) $actor->MaNV !== $id && $actor->TenVaiTro !== 'Quan tri he thong') {
             abort(403, 'Không được thao tác dưới danh tính nhân viên khác.');
         }
         if (!DB::table('NHAN_VIEN')->where('MaNV', $id)->where('MaCS', $branch)->where('TrangThai', 'Dang lam')->exists()) {
@@ -107,6 +107,9 @@ class FinanceController extends Controller
             'NganSach' => 'required|numeric|min:0',
             'MaNV' => 'nullable|integer|exists:NHAN_VIEN,MaNV',
         ]);
+        if ($request->user()->TenVaiTro !== 'Quan tri he thong') {
+            $d['MaNV'] = $request->user()->MaNV;
+        }
         if ($d['HinhThuc'] === 'Phan tram' && $d['GiaTri'] > 100) {
             throw ValidationException::withMessages(['GiaTri' => 'Giảm theo phần trăm không quá 100%.']);
         }
