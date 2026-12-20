@@ -1,4 +1,5 @@
 <script setup>
+import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
 import PaginationBar from '../components/PaginationBar.vue'
 import { usePagedRows, PAGE_SIZE } from '../services/paging'
@@ -578,6 +579,12 @@ async function saveRecipe() {
   } catch (err) { handleError(err, 'Không thể lưu định mức.') }
   finally { saving.value = false }
 }
+
+useResume(async () => {
+  if (saving.value || loading.value) return
+  if (!branchId.value) await loadBase()
+  await loadAll()
+}, { failed: () => error.value, leave: () => { modal.value = '' } })
 </script>
 
 <template>

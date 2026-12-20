@@ -1,4 +1,5 @@
 <script setup>
+import { useResume } from '../services/resume'
 import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref } from 'vue'
 import api from '../services/api'
@@ -43,19 +44,23 @@ async function initialize() {
     error.value = message(e)
   } finally { loading.value = false }
 }
-async function changeBranch(opening = false) {
+async function changeBranch(opening = false, keepPage = false) {
   const fetchList = opening === true ? api.openList : api.get
   if (!branchId.value) return
-  page.value = 1
+  if (!keepPage) page.value = 1
+  const branch = branchId.value
   try {
     const [response] = await Promise.all([
       fetchList('/tables', { params: { MaCS: Number(branchId.value) } }), loadRows(opening)
     ])
+    if (branch !== branchId.value) return
     const payload = response.data?.data || response.data
     tables.value = Array.isArray(payload) ? payload : payload?.data || []
   } catch (e) { error.value = message(e) }
 }
+let requestId = 0
 async function loadRows(opening = false) {
+  const id = ++requestId
   const fetchList = opening === true ? api.openList : api.get
   if (!branchId.value) return
   loading.value = true
@@ -65,12 +70,13 @@ async function loadRows(opening = false) {
       MaCS: Number(branchId.value), TrangThai: statusFilter.value || undefined,
       q: q.value.trim() || undefined, page: page.value, per_page: perPage,
     } })
+    if (id !== requestId) return
     const paginator = response.data?.data || response.data
     rows.value = Array.isArray(paginator) ? paginator : paginator?.data || []
     total.value = Number(paginator?.total ?? rows.value.length)
     lastPage.value = Math.max(1, Number(paginator?.last_page || 1))
-  } catch (e) { error.value = message(e); rows.value = []; total.value = 0 }
-  finally { loading.value = false }
+  } catch (e) { if (id === requestId) { error.value = message(e); rows.value = []; total.value = 0 } }
+  finally { if (id === requestId) loading.value = false }
 }
 function applyFilter() { page.value = 1; loadRows() }
 function goPage(value) { if (value < 1 || value > lastPage.value) return; page.value = value; loadRows() }
@@ -96,6 +102,14 @@ async function updateComplaint() {
   finally { saving.value = false }
 }
 onMounted(initialize)
+
+useResume(() => {
+  if (saving.value || loading.value) return
+  return branchId.value ? changeBranch(false, true) : initialize()
+}, {
+  failed: () => error.value,
+  leave: () => { createOpen.value = editOpen.value = false },
+})
 </script>
 
 <template>

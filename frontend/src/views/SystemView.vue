@@ -1,4 +1,5 @@
 <script setup>
+import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
 import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -152,6 +153,17 @@ async function submitRole() {
 }
 watch([tab],async()=>{page.value=1;await load()})
 onMounted(init)
+
+useResume(() => {
+  if (!busy.value) return init()
+}, {
+  failed: () => error.value,
+  leave() {
+    modal.value = resetModal.value = roleModal.value = false
+    form.value = {}
+    resetForm.value = { row: null, pass: '', confirm: '', error: '' }
+  },
+})
 </script>
 
 <template>

@@ -235,6 +235,7 @@
 </template>
 
 <script setup>
+import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
 import { PAGE_SIZE } from '../services/paging'
 const props = defineProps({user: { type: Object, required: true }})
@@ -261,10 +262,12 @@ const loadingOrders = ref(false)
 const orders = ref({ data: [], current_page: 1, last_page: 1, total: 0 })
 const invoices = ref({ data: [], current_page: 1, last_page: 1, total: 0 })
 const reports = ref({ data: [], current_page: 1, last_page: 1, total: 0 })
+// Ignore late responses after switching branches, filters or payment details.
+const requests = { orders: 0, invoices: 0, reports: 0, order: 0, invoice: 0, summary: 0 }
 const selectedOrder = ref(null)
 const selectedInvoice = ref(null)
 import { submit, pending } from '../services/outbox'
-import { onUnmounted } from 'vue'
+import { onActivated, onDeactivated } from 'vue'
 const orderSearch = ref('')
 const fromDay = ref(''), toDay = ref(''), state = ref('')
 const approvalPassword = ref(''), reason = ref('')
@@ -272,8 +275,8 @@ function refreshPaid() {
   if (selectedInvoice.value) void selectInvoice(selectedInvoice.value.MaHD)
   void loadInvoices(1)
 }
-onMounted(() => window.addEventListener('synced', refreshPaid))
-onUnmounted(() => window.removeEventListener('synced', refreshPaid))
+onActivated(() => window.addEventListener('synced', refreshPaid))
+onDeactivated(() => window.removeEventListener('synced', refreshPaid))
 const invoiceSearch = ref('')
 const invoiceStatus = ref('')
 const promotions = ref([])
@@ -332,15 +335,26 @@ async function loadBranches() {
     await loadContext()
   } catch (err) { error.value = messageFromException(err) }
 }
-async function loadContext() {
+async function loadContext(resuming = false) {
+  const resume = resuming === true
+  const branch = MaCS.value
   clearMessages()
   if (!MaCS.value) return
   try {
+    // Queue the visible tab first on single-worker PHP servers.
+    const lists = {
+      orders: () => loadOrders(resume ? orders.value.current_page || 1 : 1, resume),
+      invoices: () => loadInvoices(resume ? invoices.value.current_page || 1 : 1),
+      shift: () => loadReports(resume ? reports.value.current_page || 1 : 1),
+    }
+    const active = lists[activeTab.value]()
     const [employeeRes, shiftRes] = await Promise.all([
-      api.get('/employees', { params: { MaCS: MaCS.value } }),
-      api.get('/cashier/shifts', { params: { MaCS: MaCS.value } }),
-      loadOrders(1), loadInvoices(1), loadPromotions(), loadReports(1),
+      api.get('/employees', { params: { MaCS: branch } }),
+      api.get('/cashier/shifts', { params: { MaCS: branch } }),
+      active, loadPromotions(),
+      ...Object.keys(lists).filter(tab => tab !== activeTab.value).map(tab => lists[tab]()),
     ])
+    if (branch !== MaCS.value) return
     employees.value = Array.isArray(employeeRes.data) ? employeeRes.data : (employeeRes.data.data || [])
     shifts.value = Array.isArray(shiftRes.data) ? shiftRes.data : []
     if (!employees.value.some(item => String(item.MaNV) === MaNV.value)) {
@@ -352,19 +366,25 @@ async function loadContext() {
 
   } catch (err) { error.value = messageFromException(err) }
 }
-async function loadOrders(page = 1) {
+async function loadOrders(page = 1, silent = false) {
   if (!canLoad.value) return
-  loadingOrders.value = true
+  loadingOrders.value = !silent
+  const request = ++requests.orders
   try {
     const { data } = await api.get('/cashier/orders', { params: { MaCS: MaCS.value, TuNgay: fromDay.value || undefined, DenNgay: toDay.value || undefined, TrangThai: state.value || undefined, q: orderSearch.value || undefined, page, per_page: PAGE_SIZE } })
+    if (request !== requests.orders) return
     orders.value = data
-  } catch (err) { error.value = messageFromException(err) }
-  finally { loadingOrders.value = false }
+  } catch (err) { if (request === requests.orders) error.value = messageFromException(err) }
+  finally { if (request === requests.orders) loadingOrders.value = false }
 }
 async function selectOrder(id) {
   clearMessages()
-  try { const { data } = await api.get(`/cashier/orders/${id}`); selectedOrder.value = data }
-  catch (err) { error.value = messageFromException(err) }
+  const request = ++requests.order
+  try {
+    const { data } = await api.get(`/cashier/orders/${id}`)
+    if (request !== requests.order) return
+    selectedOrder.value = data
+  } catch (err) { if (request === requests.order) error.value = messageFromException(err) }
 }
 async function createInvoice() {
   if (!MaNV.value || !selectedOrder.value) return
@@ -380,20 +400,24 @@ async function createInvoice() {
 }
 async function loadInvoices(page = 1) {
   if (!canLoad.value) return
+  const request = ++requests.invoices
   try {
     const { data } = await api.get('/cashier/invoices', { params: { MaCS: MaCS.value, TrangThai: invoiceStatus.value || undefined, q: invoiceSearch.value || undefined, page, per_page: PAGE_SIZE } })
+    if (request !== requests.invoices) return
     invoices.value = data
-  } catch (err) { error.value = messageFromException(err) }
+  } catch (err) { if (request === requests.invoices) error.value = messageFromException(err) }
 }
 async function selectInvoice(id) {
   clearMessages(); splitOpen.value = false; mergeSources.value = []
+  const request = ++requests.invoice
   try {
     const { data } = await api.get(`/cashier/invoices/${id}`)
+    if (request !== requests.invoice) return
     selectedInvoice.value = data
     paymentAmount.value = Number(data.ConCoTheTaoGiaoDich || 0)
     manualDiscount.value = Math.max(0, Number(data.GiamGia || 0) - (data.KhuyenMai || []).reduce((sum, item) => sum + Number(item.SoTienGiam || 0), 0))
     splitQuantities.value = {}
-  } catch (err) { error.value = messageFromException(err) }
+  } catch (err) { if (request === requests.invoice) error.value = messageFromException(err) }
 }
 async function loadPromotions() {
   try { const { data } = await api.get('/cashier/promotions'); promotions.value = Array.isArray(data) ? data : [] }
@@ -473,13 +497,21 @@ function printReceipt() { window.print() }
 async function loadShiftSummary() {
   if (!MaCS.value || !MaCa.value) return
   clearMessages()
-  try { const { data } = await api.get('/cashier/shift-summary', { params: { MaCS: MaCS.value, MaCa: MaCa.value, NgayCa: shiftDate.value } }); shiftSummary.value = data }
-  catch (err) { error.value = messageFromException(err) }
+  const request = ++requests.summary
+  try {
+    const { data } = await api.get('/cashier/shift-summary', { params: { MaCS: MaCS.value, MaCa: MaCa.value, NgayCa: shiftDate.value } })
+    if (request !== requests.summary) return
+    shiftSummary.value = data
+  } catch (err) { if (request === requests.summary) error.value = messageFromException(err) }
 }
 async function loadReports(page = 1) {
   if (!MaCS.value) return
-  try { const { data } = await api.get('/cashier/shift-reports', { params: { MaCS: MaCS.value, page, per_page: PAGE_SIZE } }); reports.value = data }
-  catch (err) { error.value = messageFromException(err) }
+  const request = ++requests.reports
+  try {
+    const { data } = await api.get('/cashier/shift-reports', { params: { MaCS: MaCS.value, page, per_page: PAGE_SIZE } })
+    if (request !== requests.reports) return
+    reports.value = data
+  } catch (err) { if (request === requests.reports) error.value = messageFromException(err) }
 }
 async function closeShift() {
   if (!shiftSummary.value || !MaCS.value || !MaCa.value || !MaNV.value) return
@@ -499,8 +531,32 @@ async function confirmReport(id) {
   finally { busy.value = false }
 }
 
-watch([MaCS, MaNV], () => { selectedOrder.value = null; selectedInvoice.value = null })
+function clearSelection() {
+  requests.order++
+  requests.invoice++
+  requests.summary++
+  selectedInvoice.value = selectedOrder.value = shiftSummary.value = null
+  approvalPassword.value = reason.value = MaNVDuyet.value = ''
+  splitOpen.value = false
+  mergeSources.value = []
+  cashCounted.value = ''
+}
+watch(MaCS, clearSelection)
+watch(MaNV, () => {
+  requests.order++
+  requests.invoice++
+  selectedOrder.value = selectedInvoice.value = null
+})
 onMounted(loadBranches)
+
+useResume(() => {
+  if (busy.value) return
+  if (!MaCS.value) return loadBranches()
+  return loadContext(true)
+}, {
+  interval: 0,
+  leave: clearSelection,
+})
 </script>
 
 <style scoped>

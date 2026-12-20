@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { onActivated, ref, watch } from 'vue'
 
 // Only navigation identifiers are persisted. Never restore forms or API data.
 const storageKey = 'qntd:navigation'
@@ -33,11 +33,13 @@ export function rememberLocation(user, page) {
 export function useSection(page, allowed, fallback = allowed[0]) {
   const state = read()
   const choice = ref(state.page === page && allowed.includes(state.section) ? state.section : fallback)
-  watch(choice, section => {
+  function rememberSection(section) {
     const current = read()
     if (current.page !== page || !allowed.includes(section)) return
     try { sessionStorage.setItem(storageKey, JSON.stringify({ ...current, section })) }
     catch { /* Navigation still works in memory. */ }
-  }, { flush: 'sync' })
+  }
+  watch(choice, rememberSection, { flush: 'sync' })
+  onActivated(() => rememberSection(choice.value))
   return choice
 }

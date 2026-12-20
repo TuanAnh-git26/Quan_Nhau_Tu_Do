@@ -102,10 +102,17 @@ const navigation = computed(() =>
 )
 
 const currentPage = ref(readLocation(user.value, navigation.value))
-watch([user, currentPage], ([profile, page], [previous]) => {
-  if (locationKey(profile) !== locationKey(previous) ||
-      profile?.TenVaiTro !== previous?.TenVaiTro ||
-      JSON.stringify(profile?.Quyen) !== JSON.stringify(previous?.Quyen)) clearReads()
+// Keep cached screens scoped to one account, branch and permission set.
+const screenOwner = computed(() => JSON.stringify([
+  locationKey(user.value), user.value?.TenVaiTro, user.value?.Quyen,
+]))
+const visited = new Set()
+watch(screenOwner, () => {
+  visited.clear()
+  clearReads()
+}, { flush: 'sync' })
+watch([user, currentPage], ([profile, page]) => {
+  if (profile) visited.add(page)
   rememberLocation(profile, page)
 }, { immediate: true, flush: 'sync' })
 
@@ -113,7 +120,7 @@ let hoverTimer
 function cancelPrepare() { clearTimeout(hoverTimer) }
 function prepare(page) {
   clearTimeout(hoverTimer)
-  if (page !== currentPage.value && user.value) {
+  if (!visited.has(page) && page !== currentPage.value && user.value) {
     hoverTimer = setTimeout(() => {
       if (user.value && navigation.value.some(item => item.id === page)) preparePage(page, user.value)
     }, 100)
@@ -253,7 +260,15 @@ function expired() {
 }
 
 function invalidateOtherSession(event) {
-  if (!event.key || event.key === PROFILE_KEY) clearReads()
+  if (event.key && event.key !== PROFILE_KEY) return
+  clearReads()
+  const profile = readStoredProfile()
+  if (user.value && (!profile || locationKey(profile) !== locationKey(user.value))) {
+    user.value = null
+    currentPage.value = 'dashboard'
+  } else if (user.value) {
+    void loadMe()
+  }
 }
 
 // KHI MỞ WEBSITE:
@@ -466,64 +481,66 @@ onUnmounted(() => {
           <p>{{ syncError }}</p>
           <button class="primary-btn" @click="sync">Đồng bộ lại</button>
         </aside>
-        <DashboardView
-          v-if="currentPage === 'dashboard'"
-          :user="user"
-          :navigation="navigation"
-          @navigate="navigate"
-        />
+        <KeepAlive :key="screenOwner" :max="13">
+          <DashboardView
+            v-if="currentPage === 'dashboard'"
+            :user="user"
+            :navigation="navigation"
+            @navigate="navigate"
+          />
 
-        <MenuItemsView
-          v-else-if="currentPage === 'menu'"
-        />
+          <MenuItemsView
+            v-else-if="currentPage === 'menu'"
+          />
 
-        <CategoriesView
-          v-else-if="currentPage === 'categories'"
-        />
+          <CategoriesView
+            v-else-if="currentPage === 'categories'"
+          />
 
-        <AreasTablesView
-          v-else-if="currentPage === 'areas-tables'"
-        />
+          <AreasTablesView
+            v-else-if="currentPage === 'areas-tables'"
+          />
 
-        <ReservationsView
-          v-else-if="currentPage === 'reservations'"
-        />
+          <ReservationsView
+            v-else-if="currentPage === 'reservations'"
+          />
 
-        <OrdersView :user="user"
-          v-else-if="currentPage === 'orders'"
-        />
+          <OrdersView :user="user"
+            v-else-if="currentPage === 'orders'"
+          />
 
-        <BepBarView :user="user"
-          v-else-if="currentPage === 'bep-bar'"
-        />
+          <BepBarView :user="user"
+            v-else-if="currentPage === 'bep-bar'"
+          />
 
-        <ComplaintsView
-          v-else-if="currentPage === 'complaints'"
-          :user="user"
-        />
+          <ComplaintsView
+            v-else-if="currentPage === 'complaints'"
+            :user="user"
+          />
 
-        <InventoryView :user="user"
-          v-else-if="currentPage === 'inventory'"
-        />
+          <InventoryView :user="user"
+            v-else-if="currentPage === 'inventory'"
+          />
 
-        <CashierView :user="user"
-          v-else-if="currentPage === 'cashier'"
-        />
+          <CashierView :user="user"
+            v-else-if="currentPage === 'cashier'"
+          />
 
-        <HumanResourcesView :user="user"
-          v-else-if="currentPage === 'hr'"
-        />
+          <HumanResourcesView :user="user"
+            v-else-if="currentPage === 'hr'"
+          />
 
-        <FinanceView
-          v-else-if="currentPage === 'finance'"
-          :user="user"
-        />
+          <FinanceView
+            v-else-if="currentPage === 'finance'"
+            :user="user"
+          />
 
-        <SystemView
-          v-else-if="currentPage === 'system'"
-          :user="user"
-          @account-changed="loadMe"
-        />
+          <SystemView
+            v-else-if="currentPage === 'system'"
+            :user="user"
+            @account-changed="loadMe"
+          />
+        </KeepAlive>
       </main>
 
       <footer class="footer">

@@ -1,4 +1,5 @@
 <script setup>
+import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
 import { PAGE_SIZE } from '../services/paging'
 const props = defineProps({user: { type: Object, required: true }})
@@ -228,6 +229,16 @@ watch(page, load)
 onMounted(() => {
   if (branch.value) void load(true)
   void base(true)
+})
+
+useResume(() => {
+  if (busy.value) return
+  // An empty branch can mean the user explicitly selected all branches.
+  if (!branch.value && branches.value.length) return load()
+  return Promise.all([load(), base()])
+}, {
+  failed: () => error.value || contextError.value,
+  leave() { editing.value = inputModal.value.open = false },
 })
 </script>
 

@@ -1,5 +1,6 @@
 
 <script setup>
+import { useResume } from '../services/resume'
 import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
@@ -124,8 +125,8 @@ watch(filteredCategories, () => {
 // TẢI DANH MỤC
 // ================================
 
-async function load(opening = false) {
-  loading.value = true
+async function load(opening = false, silent = false) {
+  loading.value = !silent
   error.value = ''
 
   try {
@@ -282,6 +283,10 @@ function statusLabel(value) {
 }
 
 onMounted(() => load(true))
+
+useResume(() => {
+  if (!saving.value && !loading.value) return load(false, true)
+}, { failed: () => error.value, leave: () => { modalOpen.value = false } })
 </script>
 
 <template>

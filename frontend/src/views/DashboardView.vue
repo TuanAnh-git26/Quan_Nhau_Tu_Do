@@ -1,4 +1,5 @@
 <script setup>
+import { useResume } from '../services/resume'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import api from '../services/api'
 import '../styles/qntd-modules.css'
@@ -55,21 +56,23 @@ async function loadBranches(opening = false) {
   }
 }
 
-async function loadMetrics(opening = false) {
+async function loadMetrics(opening = false, silent = false) {
   const fetchList = opening === true ? api.openList : api.get
   const id = ++sequence
   error.value = ''
-  categories.value = []
-  menuItems.value = []
-  finance.value = null
-  inventory.value = null
+  if (!silent) {
+    categories.value = []
+    menuItems.value = []
+    finance.value = null
+    inventory.value = null
+  }
   if (!selectedBranch.value) return
 
   if (from.value > to.value) {
     error.value = 'Ngày bắt đầu không được lớn hơn ngày kết thúc.'
     return
   }
-  loadingMetrics.value = true
+  loadingMetrics.value = !silent
   const jobs = []
   if (maySeeCategories.value) jobs.push({ name: 'Danh mục', key: 'categories', task: fetchList('/categories') })
   if (maySeeMenu.value) jobs.push({ name: 'Thực đơn', key: 'menu', task: fetchList('/menu-items', { params: { MaCS: selectedBranch.value } }) })
@@ -103,6 +106,10 @@ async function loadMetrics(opening = false) {
 function refresh() { void loadBranches() }
 onMounted(() => loadBranches(true))
 onUnmounted(() => { sequence++ })
+
+useResume(() => selectedBranch.value ? loadMetrics(false, true) : loadBranches(), {
+  failed: () => error.value,
+})
 </script>
 
 <template>

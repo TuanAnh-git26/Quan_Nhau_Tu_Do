@@ -67,6 +67,7 @@ const get = api.get.bind(api)
 const keyFor = (url, params) => api.getUri({ url, params })
 const copy = response => ({ ...response, data: structuredClone(response.data) })
 let generation = 0
+export const readGeneration = () => generation
 export function clearReads() {
   generation++
   pending.clear()

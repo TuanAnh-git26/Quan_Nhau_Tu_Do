@@ -1,4 +1,5 @@
 <script setup>
+import { useResume } from '../services/resume'
 import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
@@ -96,12 +97,14 @@ async function loadInitial() {
   }
 }
 async function loadBranchData(opening = false) {
+  const branch = selectedBranch.value
   const fetchList = opening === true ? api.openList : api.get
   if (!selectedBranch.value) return
   const [emp, list] = await Promise.all([
     fetchList('/employees', { params: { MaCS: selectedBranch.value } }),
     fetchList('/reservations', { params: { MaCS: selectedBranch.value } })
   ])
+  if (branch !== selectedBranch.value) return
   employees.value = Array.isArray(emp.data) ? emp.data : []
   reservations.value = Array.isArray(list.data) ? list.data : []
 }
@@ -209,6 +212,14 @@ watch(() => [form.value.MaCS, form.value.ThoiGianDen, form.value.ThoiGianKetThuc
 watch([search, statusFilter], () => { currentPage.value = 1 })
 watch([filteredReservations], () => { currentPage.value = Math.min(currentPage.value, pageCount.value) })
 onMounted(loadInitial)
+
+useResume(async () => {
+  if (saving.value || loading.value) return
+  if (!selectedBranch.value) return loadInitial()
+  error.value = ''
+  try { await loadBranchData() }
+  catch (e) { error.value = readError(e, 'Không cập nhật được dữ liệu cơ sở.') }
+}, { interval: 3000, failed: () => error.value, leave: () => { modalOpen.value = false } })
 </script>
 
 <template>

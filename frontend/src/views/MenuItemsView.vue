@@ -1,5 +1,6 @@
 
 <script setup>
+import { useResume } from '../services/resume'
 import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
@@ -137,14 +138,14 @@ async function loadBase() {
 // ================================
 
 let itemRequest = 0
-async function loadItems(opening = false) {
+async function loadItems(opening = false, silent = false) {
   const id = ++itemRequest
   if (!selectedBranch.value) {
     items.value = []
     return
   }
 
-  loading.value = true
+  loading.value = !silent
   error.value = ''
 
   try {
@@ -384,6 +385,12 @@ onMounted(() => {
   void loadBase()
   void loadCategories()
 })
+
+useResume(() => {
+  if (saving.value) return
+  void loadCategories()
+  return selectedBranch.value ? loadItems(false, true) : loadBase()
+}, { failed: () => error.value, leave: () => { modalOpen.value = false } })
 </script>
 
 <template>

@@ -1,4 +1,5 @@
 <script setup>
+import { useResume } from '../services/resume'
 import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
@@ -78,6 +79,7 @@ async function loadAll(opening = false) {
 }
 
 async function loadBranchData(opening = false) {
+  const branch = selectedBranch.value
   const fetchList = opening === true ? api.openList : api.get
   if (!selectedBranch.value) {
     areas.value = []
@@ -88,6 +90,7 @@ async function loadBranchData(opening = false) {
     fetchList('/areas', { params: { MaCS: selectedBranch.value } }),
     fetchList('/tables', { params: { MaCS: selectedBranch.value } })
   ])
+  if (branch !== selectedBranch.value) return
   areas.value = (Array.isArray(a.data) ? a.data : []).sort((x, y) => Number(x.MaKV) - Number(y.MaKV))
   tables.value = (Array.isArray(t.data) ? t.data : []).sort((x, y) => Number(x.MaBan) - Number(y.MaBan))
   if (selectedArea.value && !areas.value.some(x => String(x.MaKV) === String(selectedArea.value))) selectedArea.value = ''
@@ -190,6 +193,14 @@ watch([search, statusFilter, selectedArea], () => { tablePage.value = 1 })
 watch([areas], () => { areaPage.value = Math.min(areaPage.value, areaPageCount.value) })
 watch([filteredTables], () => { tablePage.value = Math.min(tablePage.value, tablePageCount.value) })
 onMounted(() => loadAll(true))
+
+useResume(async () => {
+  if (saving.value || loading.value) return
+  if (!selectedBranch.value) return loadAll()
+  error.value = ''
+  try { await loadBranchData() }
+  catch (e) { error.value = readError(e, 'Không cập nhật được dữ liệu cơ sở.') }
+}, { interval: 3000, failed: () => error.value, leave: () => { areaModal.value = tableModal.value = false } })
 </script>
 
 <template>

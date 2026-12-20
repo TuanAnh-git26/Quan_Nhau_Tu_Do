@@ -1,4 +1,5 @@
 <script setup>
+import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
 import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref } from 'vue'
@@ -161,6 +162,10 @@ async function transition(row, state) {
 }
 function changePage(next) { page.value = next; void load() }
 onMounted(init)
+
+useResume(() => {
+  if (!busy.value) return branch.value ? Promise.all([load(), loadEmployees()]) : init()
+}, { failed: () => error.value, leave: () => { modal.value = false } })
 </script>
 
 <template>

@@ -1,4 +1,5 @@
 <script setup>
+import { useResume } from '../services/resume'
 import PaginationBar from '../components/PaginationBar.vue'
 import { PAGE_SIZE, usePagedRows } from '../services/paging'
 import { useLive } from '../services/live'
@@ -126,6 +127,7 @@ async function loadBranchData() {
     tables.value = []; employees.value = []; supervisors.value = []; menuItems.value = []; orders.value = []
     return
   }
+  const branch = selectedBranch.value
   const [t, e, m, o, supervisorRes] = await Promise.all([
     api.get('/tables', { params: { MaCS: selectedBranch.value } }),
     api.get('/employees', { params: { MaCS: selectedBranch.value } }),
@@ -134,6 +136,7 @@ async function loadBranchData() {
     api.get('/orders/supervisors', { params: { MaCS: selectedBranch.value } }),
     loadReady()
   ])
+  if (branch !== selectedBranch.value) return
   tables.value = (Array.isArray(t.data) ? t.data : []).sort((a, b) => Number(a.MaBan) - Number(b.MaBan))
   employees.value = Array.isArray(e.data) ? e.data : []
   // Chỉ lấy tên/mã và chức danh Giám sát ở cơ sở đang chọn.
@@ -162,7 +165,11 @@ async function refreshAll() {
   error.value = ''
   try {
     await loadBranchData()
-    if (selectedOrderId.value) await loadOrder(selectedOrderId.value)
+    const id = selectedOrderId.value
+    if (id && !saving.value) {
+      const { data } = await api.get('/orders/' + id)
+      if (id === selectedOrderId.value && !saving.value) order.value = data
+    }
   } catch (e) {
     error.value = readError(e, 'Không thể tải dữ liệu Order/POS.')
   } finally {
@@ -369,6 +376,18 @@ watch([orderSearch, fromDay, toDay, orderState], () => { currentPage.value = 1 }
 watch([availableMenu], () => { menuPage.value = Math.min(menuPage.value, menuPageCount.value) })
 watch([filteredOrders], () => { currentPage.value = Math.min(currentPage.value, orderPageCount.value) })
 onMounted(loadInitial)
+
+useResume(() => {
+  if (saving.value || loading.value) return
+  return selectedBranch.value ? refreshAll() : loadInitial()
+}, {
+  interval: 0,
+  leave() {
+    supervisorPassword.value = ''
+    supervisorModal.value = employeeModal.value = false
+    pendingChange.value = null
+  },
+})
 </script>
 
 <template>

@@ -1,4 +1,5 @@
 <script setup>
+import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
 import PaginationBar from '../components/PaginationBar.vue'
 import { usePagedRows, PAGE_SIZE } from '../services/paging'
@@ -197,6 +198,11 @@ onMounted(async () => {
     try { ingredients.value = (await api.get('/bep-bar/issue-request-options')).data }
     catch (e) { error.value = readError(e,'Không tải được nguyên liệu.') }
   }
+})
+
+useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
+  interval: 0,
+  leave: () => clearTimeout(searchTimer),
 })
 </script>
 
