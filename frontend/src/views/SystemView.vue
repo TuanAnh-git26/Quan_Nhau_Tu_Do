@@ -39,8 +39,8 @@ const unwrap = value => Array.isArray(value) ? value : Array.isArray(value?.data
 const rowsCount = value => Number(value?.total ?? value?.data?.total ?? unwrap(value).length)
 const apiNote = ref('')
 const status=v=>({ 'Hoat dong':'Hoạt động', 'Khoa':'Khóa', 'Moi':'Mới', 'Dang xu ly':'Đang xử lý', 'Cho phan hoi':'Chờ phản hồi', 'Da dong':'Đã đóng', 'Trung binh':'Trung bình', 'Thap':'Thấp', 'Cao':'Cao', 'Khan cap':'Khẩn cấp' })[v]||v||'—'
-async function init(){
-  const initial = load()
+async function init(opening = false){
+  const initial = load(opening)
   if (admin.value) {
     const [b, e] = await Promise.allSettled([
 
@@ -61,7 +61,8 @@ async function loadRoles(){try{roles.value=(await api.get('/system/roles')).data
 async function loadRights(){if(!chosenRole.value)return;try{roleRights.value=(await api.get(`/system/roles/${chosenRole.value}/permissions`)).data||[]}catch(e){error.value=err(e)}}
 async function saveRights(){busy.value=true;try{await api.put(`/system/roles/${chosenRole.value}/permissions`,{Quyen:roleRights.value});notice.value='Đã lưu phân quyền.'}catch(e){error.value=err(e)}finally{busy.value=false}}
 let requestId = 0
-async function load() {
+async function load(opening = false) {
+  const fetchList = opening === true ? api.openList : api.get
   const id = ++requestId
   busy.value=true; error.value=''; apiNote.value=''
   try {
@@ -69,7 +70,7 @@ async function load() {
       rows.value=[]; total.value=0; return
     }
     const url={accounts:'/system/accounts',audit:'/system/audit',tickets:'/system/tickets'}[tab.value]
-    const response=await api.get(url,{params:{page:page.value,per_page:perPage,q:query.value||undefined}})
+    const response=await fetchList(url,{params:{page:page.value,per_page:perPage,q:query.value||undefined}})
     if (id !== requestId) return
     const payload=response.data
     rows.value=unwrap(payload)
@@ -152,7 +153,7 @@ async function submitRole() {
   }
 }
 watch([tab],async()=>{page.value=1;await load()})
-onMounted(init)
+onMounted(() => init(true))
 
 useResume(() => {
   if (!busy.value) return init()

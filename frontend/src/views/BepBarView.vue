@@ -91,7 +91,13 @@ function actionLabel(item) {
   return ({ 'Cho che bien': 'Nhận món', 'Da nhan': 'Bắt đầu chế biến', 'Dang che bien': 'Hoàn tất món' })[item.TrangThaiMon] || ''
 }
 
-async function loadItems(silent = false) {
+function applyBoard(boardResponse) {
+  counts.value = boardResponse.data?.counts
+  items.value = Array.isArray(boardResponse.data) ? boardResponse.data : (boardResponse.data?.data || [])
+  total.value = Number(boardResponse.data?.total ?? items.value.length)
+}
+
+async function loadItems(silent = false, opening = false) {
   if (!selectedBranch.value) {
     items.value = []
     notifications.value = []
@@ -103,24 +109,33 @@ async function loadItems(silent = false) {
   if (silent) refreshing.value = true
   else loading.value = true
   try {
+    const params = {
+      MaCS: selectedBranch.value, BoPhan: department.value, q: search.value.trim() || undefined,
+      TrangThaiMon: selectedStatus.value || undefined, page: page.value, per_page: perPage,
+    }
+    if (opening) {
+      const saved = api.peek('/bep-bar/orders', params)
+      if (saved) applyBoard(saved)
+      const notices = api.peek('/service-notifications', { MaCS: selectedBranch.value })
+      if (Array.isArray(notices?.data)) notifications.value = notices.data
+    }
+    const canReadNotices = props.user.Quyen.some(code => ['*', 'UC2.4'].includes(code))
     const [boardResponse, notificationResponse] = await Promise.all([
-      api.get('/bep-bar/orders', { params: { MaCS: selectedBranch.value, BoPhan: department.value, q: search.value.trim() || undefined, TrangThaiMon: selectedStatus.value || undefined, page: page.value, per_page: perPage } }),
-      api.get('/service-notifications', { params: { MaCS: selectedBranch.value } })
+      api.get('/bep-bar/orders', { params }),
+      canReadNotices ? api.get('/service-notifications', { params: { MaCS: selectedBranch.value } }) : { data: [] }
     ])
     if (id !== requestId) return
     if (page.value > (boardResponse.data?.last_page ?? page.value)) {
       page.value = Math.max(1, boardResponse.data.last_page)
       return loadItems()
     }
-    counts.value = boardResponse.data?.counts
-    items.value = Array.isArray(boardResponse.data) ? boardResponse.data : (boardResponse.data?.data || [])
-    total.value = Number(boardResponse.data?.total ?? items.value.length)
+    applyBoard(boardResponse)
     notifications.value = Array.isArray(notificationResponse.data) ? notificationResponse.data : []
     lastUpdated.value = new Date()
     if (error.value && silent) error.value = ''
   } catch (e) {
     if (id !== requestId) return
-    if (!silent || !items.value.length) error.value = readError(e, 'Không thể tải danh sách món của Bếp/Bar.')
+    if (opening || !silent || !items.value.length) error.value = readError(e, 'Không thể tải danh sách món của Bếp/Bar.')
   } finally {
     if (id === requestId) { inFlight = false; loading.value = false; refreshing.value = false }
   }
@@ -134,7 +149,7 @@ async function loadInitial() {
     branches.value = Array.isArray(data) ? data : []
     if (branches.value.length) {
       selectedBranch.value = String(branches.value[0].MaCS)
-      await loadItems(true)
+      await loadItems(true, true)
     } else {
       error.value = 'Chưa có cơ sở đang hoạt động. Vui lòng tạo cơ sở trước.'
     }

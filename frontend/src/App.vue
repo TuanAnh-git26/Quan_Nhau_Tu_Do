@@ -24,7 +24,8 @@ import FinanceView from './views/FinanceView.vue'
 import SystemView from './views/SystemView.vue'
 
 import { readLocation, rememberLocation, locationKey } from './services/navigation'
-import { preparePage, clearReads } from './services/api'
+import { clearReads } from './services/api'
+import { createPrefetch } from './services/prefetch'
 const mobileMenuOpen = ref(false)
 const PROFILE_KEY = 'qntd:profile:v1'
 function readStoredProfile() {
@@ -107,7 +108,25 @@ const screenOwner = computed(() => JSON.stringify([
   locationKey(user.value), user.value?.TenVaiTro, user.value?.Quyen,
 ]))
 const visited = new Set()
+let prefetch, restartTimer
+function stopPrefetch() {
+  clearTimeout(restartTimer)
+  prefetch?.stop()
+  prefetch = undefined
+}
+function startPrefetch() {
+  stopPrefetch()
+  if (user.value && !logoutBusy.value && !navigator.connection?.saveData) {
+    prefetch = createPrefetch(user.value, navigation.value.map(item => item.id), visited)
+  }
+}
+function afterWrite() {
+  if (!prefetch) return
+  clearTimeout(restartTimer)
+  restartTimer = setTimeout(startPrefetch, 1500)
+}
 watch(screenOwner, () => {
+  stopPrefetch()
   visited.clear()
   clearReads()
 }, { flush: 'sync' })
@@ -122,11 +141,14 @@ function prepare(page) {
   clearTimeout(hoverTimer)
   if (!visited.has(page) && page !== currentPage.value && user.value) {
     hoverTimer = setTimeout(() => {
-      if (user.value && navigation.value.some(item => item.id === page)) preparePage(page, user.value)
+      if (user.value && navigation.value.some(item => item.id === page)) prefetch?.prioritize(page)
     }, 100)
   }
 }
-onUnmounted(() => clearTimeout(hoverTimer))
+onUnmounted(() => {
+  clearTimeout(hoverTimer)
+  stopPrefetch()
+})
 
 const pageTitle = computed(
   () => allNavigation.find(x => x.id === currentPage.value)?.label || 'Tổng quan'
@@ -171,6 +193,8 @@ function acceptProfile(data) {
   if (!navigation.value.some(x => x.id === currentPage.value)) {
     currentPage.value = 'dashboard'
   }
+  // Only warm lists after the server has confirmed this session.
+  startPrefetch()
 }
 
 // KHÔNG GỌI HÀM NÀY KHI MỚI MỞ WEBSITE
@@ -277,6 +301,7 @@ function invalidateOtherSession(event) {
 onMounted(() => {
   window.addEventListener('qntd-session-expired', expired)
   window.addEventListener('storage', invalidateOtherSession)
+  window.addEventListener('qntd-write', afterWrite)
 
   void restoreSession()
 })
@@ -284,6 +309,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('qntd-session-expired', expired)
   window.removeEventListener('storage', invalidateOtherSession)
+  window.removeEventListener('qntd-write', afterWrite)
 })
 </script>
 

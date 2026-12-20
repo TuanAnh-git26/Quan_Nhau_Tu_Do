@@ -332,18 +332,27 @@ async function loadBranches() {
       error.value = 'Không có cơ sở khả dụng. Hãy kiểm tra GET /api/branches.'
       return
     }
-    await loadContext()
+    await loadContext(false, true)
   } catch (err) { error.value = messageFromException(err) }
 }
-async function loadContext(resuming = false) {
+async function loadContext(resuming = false, opening = false) {
   const resume = resuming === true
+  if (opening) {
+    const params = { MaCS: MaCS.value }
+    const saved = api.peek('/cashier/orders', { ...params, page: 1, per_page: PAGE_SIZE })
+    if (saved) orders.value = saved.data
+    const staff = api.peek('/employees', params)?.data
+    const shiftsData = api.peek('/cashier/shifts', params)?.data
+    if (staff) employees.value = Array.isArray(staff) ? staff : staff.data || []
+    if (Array.isArray(shiftsData)) shifts.value = shiftsData
+  }
   const branch = MaCS.value
   clearMessages()
   if (!MaCS.value) return
   try {
     // Queue the visible tab first on single-worker PHP servers.
     const lists = {
-      orders: () => loadOrders(resume ? orders.value.current_page || 1 : 1, resume),
+      orders: () => loadOrders(resume ? orders.value.current_page || 1 : 1, resume || (opening && orders.value.data?.length > 0)),
       invoices: () => loadInvoices(resume ? invoices.value.current_page || 1 : 1),
       shift: () => loadReports(resume ? reports.value.current_page || 1 : 1),
     }

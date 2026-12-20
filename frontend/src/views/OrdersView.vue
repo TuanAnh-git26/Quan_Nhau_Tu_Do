@@ -122,21 +122,24 @@ function readError(e, fallback) {
   return errors ? Object.values(errors).flat().join(' ') : (e.response?.data?.message || fallback)
 }
 
-async function loadBranchData() {
+async function loadBranchData(opening = false) {
   if (!selectedBranch.value) {
     tables.value = []; employees.value = []; supervisors.value = []; menuItems.value = []; orders.value = []
     return
   }
   const branch = selectedBranch.value
-  const [t, e, m, o, supervisorRes] = await Promise.all([
-    api.get('/tables', { params: { MaCS: selectedBranch.value } }),
-    api.get('/employees', { params: { MaCS: selectedBranch.value } }),
-    api.get('/menu-items', { params: { MaCS: selectedBranch.value } }),
-    api.get('/orders', { params: { MaCS: selectedBranch.value } }),
-    api.get('/orders/supervisors', { params: { MaCS: selectedBranch.value } }),
-    loadReady()
-  ])
+  const params = { MaCS: branch }
+  const urls = ['/tables', '/employees', '/menu-items', '/orders', '/orders/supervisors']
+  if (opening) {
+    const saved = urls.map(url => api.peek(url, params))
+    if (saved.every(Boolean)) applyLists(saved)
+  }
+  // Always check current orders and prices, even when a preview was ready.
+  const results = await Promise.all([...urls.map(url => api.get(url, { params })), loadReady()])
   if (branch !== selectedBranch.value) return
+  applyLists(results)
+}
+function applyLists([t, e, m, o, supervisorRes]) {
   tables.value = (Array.isArray(t.data) ? t.data : []).sort((a, b) => Number(a.MaBan) - Number(b.MaBan))
   employees.value = Array.isArray(e.data) ? e.data : []
   // Chỉ lấy tên/mã và chức danh Giám sát ở cơ sở đang chọn.
@@ -362,14 +365,14 @@ async function createQuickEmployee() {
   finally { saving.value = false }
 }
 
-watch(selectedBranch, async () => {
+watch(selectedBranch, async (_, previous) => {
   tablePage.value = readyPage.value = 1
   selectedTable.value = ''
   selectedOrderId.value = null
   order.value = null
   menuPage.value = 1
   currentPage.value = 1
-  try { await loadBranchData() } catch (e) { error.value = readError(e, 'Không thể tải dữ liệu cơ sở.') }
+  try { await loadBranchData(!previous) } catch (e) { error.value = readError(e, 'Không thể tải dữ liệu cơ sở.') }
 })
 watch([menuSearch, categoryFilter], () => { menuPage.value = 1 })
 watch([orderSearch, fromDay, toDay, orderState], () => { currentPage.value = 1 })

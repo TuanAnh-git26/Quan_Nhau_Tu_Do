@@ -1,5 +1,3 @@
-import { PAGE_SIZE } from './paging.js'
-
 import axios from 'axios'
 
 // API dùng Vite proxy khi chạy npm run dev.
@@ -62,6 +60,7 @@ export default api
 // Only opening a view may reuse a snapshot. Explicit refreshes and operational
 // reads use api.get, which always goes to the server unless already in flight.
 const pending = new Map()
+export const hasPendingReads = () => pending.size > 0
 const snapshots = new Map()
 const get = api.get.bind(api)
 const keyFor = (url, params) => api.getUri({ url, params })
@@ -78,31 +77,39 @@ api.interceptors.request.use(config => {
   return config
 })
 api.interceptors.response.use(response => {
-  if (response.config.method !== 'get') clearReads()
+  if (response.config.method !== 'get') {
+    clearReads()
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('qntd-write'))
+  }
   return response
 }, error => {
   if ([401, 403, 419].includes(error.response?.status)) clearReads()
   return Promise.reject(error)
 })
 
-function read(url, config, remember) {
+// Only cache the payload. Expiry is measured from the original response.
+function saveSnapshot(key, url, data, preview, time = Date.now()) {
+  if (!snapshots.has(key) && snapshots.size >= 48) snapshots.delete(snapshots.keys().next().value)
+  const snapshot = { data, time, preview }
+  snapshots.set(key, snapshot)
+  const lifetime = ['/menu-items', '/categories'].includes(url) ? 60000
+    : (preview || url === '/branches') ? 30000 : 10000
+  setTimeout(() => {
+    if (snapshots.get(key) === snapshot) snapshots.delete(key)
+  }, Math.max(0, time + lifetime - Date.now()))
+}
+
+function read(url, config, remember, preview = false) {
   const key = keyFor(url, config.params)
   const existing = pending.get(key)
   if (existing) {
     existing.remember ||= remember
     return existing.promise
   }
-  const entry = { remember }
+  const entry = { remember: remember || snapshots.has(key), preview }
   entry.promise = get(url, config).then(response => {
     if (entry.remember && pending.get(key) === entry) {
-      if (snapshots.size >= 48) snapshots.delete(snapshots.keys().next().value)
-      // Store data only, never session headers or Axios request objects.
-      const time = Date.now()
-      snapshots.set(key, { data: response.data, time })
-      const lifetime = ['/menu-items', '/categories'].includes(url) ? 60000 : url === '/branches' ? 30000 : 10000
-      setTimeout(() => {
-        if (snapshots.get(key)?.time === time) snapshots.delete(key)
-      }, lifetime)
+      saveSnapshot(key, url, response.data, entry.preview)
     }
     return response
   }, error => {
@@ -127,7 +134,7 @@ api.openList = async (url, config = {}, onUpdate, onFailure) => {
   const key = keyFor(url, config.params)
   const saved = snapshots.get(key)
   const age = saved ? Date.now() - saved.time : Infinity
-  const ttl = url === '/branches' ? 30000 : 10000
+  const ttl = saved?.preview || url === '/branches' ? 30000 : 10000
   if (saved && age >= 0 && age < ttl) return copy(saved)
   if (saved && onUpdate && age >= ttl && age < 60000) {
     const version = generation
@@ -139,25 +146,18 @@ api.openList = async (url, config = {}, onUpdate, onFailure) => {
   return copy(await read(url, config, true))
 }
 
-export function preparePage(page, user) {
-  const preview = (url, params) => api.openList(url, { params }).catch(() => null)
-  const version = generation
-  if (page === 'categories' || page === 'menu') preview('/categories')
-  if (page !== 'system' && page !== 'categories') {
-    preview('/branches').then(response => {
-      if (version !== generation || page !== 'menu') return
-      const rows = response?.data?.data ?? response?.data
-      if (Array.isArray(rows) && rows.length) {
-        const first = Math.min(...rows.map(row => Number(row.MaCS)))
-        if (first) preview('/menu-items', { MaCS: String(first) })
-      }
-    })
+// Preview data never enters localStorage or the offline write queue.
+api.peek = (url, params) => {
+  const saved = snapshots.get(keyFor(url, params))
+  if (saved && Date.now() - saved.time < 30000) return copy(saved)
+}
+
+api.prefetch = async (url, params) => {
+  const key = keyFor(url, params)
+  const saved = snapshots.get(key)
+  if (saved && Date.now() - saved.time < (saved.preview ? 30000 : 10000)) {
+    if (!saved.preview) saveSnapshot(key, url, saved.data, true, saved.time)
+    return
   }
-  if (page === 'hr' && user.MaCS) {
-    const MaCS = String(user.MaCS)
-    preview('/hr/dashboard', { MaCS })
-    if (user.Quyen.includes('*') || user.Quyen.includes('UC6.1')) {
-      preview('/hr/employees', { page: 1, per_page: PAGE_SIZE, MaCS })
-    }
-  }
+  await read(url, { params }, true, true)
 }
