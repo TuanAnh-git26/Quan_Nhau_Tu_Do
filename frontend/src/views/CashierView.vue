@@ -318,10 +318,9 @@ function statusText(value) {
 
 async function loadBranches() {
   try {
-    const { data } = await api.get('/branches')
+    const { data } = await api.openList('/branches')
     branches.value = Array.isArray(data) ? data : (data.data || [])
-    const profile = await api.get('/auth/me').then(r => r.data).catch(() => null)
-    const sessionBranch = profile?.MaCS ?? profile?.data?.MaCS
+    const sessionBranch = props.user.MaCS
     if (!MaCS.value && sessionBranch && branches.value.some(b => Number(b.MaCS) === Number(sessionBranch))) {
       MaCS.value = String(sessionBranch)
     }

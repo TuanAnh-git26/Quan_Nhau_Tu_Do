@@ -62,14 +62,14 @@ function readError(e, fallback) {
   return errors ? Object.values(errors).flat().join(' ') : (e.response?.data?.message || fallback)
 }
 
-async function loadAll() {
+async function loadAll(opening = false) {
   loading.value = true
   error.value = ''
   try {
-    const b = await api.get('/branches')
+    const b = await api.openList('/branches')
     branches.value = Array.isArray(b.data) ? b.data : []
     if (!selectedBranch.value && branches.value.length) selectedBranch.value = String(branches.value[0].MaCS)
-    await loadBranchData()
+    await loadBranchData(opening)
   } catch (e) {
     error.value = readError(e, 'Không thể tải dữ liệu khu vực và bàn.')
   } finally {
@@ -77,15 +77,16 @@ async function loadAll() {
   }
 }
 
-async function loadBranchData() {
+async function loadBranchData(opening = false) {
+  const fetchList = opening === true ? api.openList : api.get
   if (!selectedBranch.value) {
     areas.value = []
     tables.value = []
     return
   }
   const [a, t] = await Promise.all([
-    api.get('/areas', { params: { MaCS: selectedBranch.value } }),
-    api.get('/tables', { params: { MaCS: selectedBranch.value } })
+    fetchList('/areas', { params: { MaCS: selectedBranch.value } }),
+    fetchList('/tables', { params: { MaCS: selectedBranch.value } })
   ])
   areas.value = (Array.isArray(a.data) ? a.data : []).sort((x, y) => Number(x.MaKV) - Number(y.MaKV))
   tables.value = (Array.isArray(t.data) ? t.data : []).sort((x, y) => Number(x.MaBan) - Number(y.MaBan))
@@ -188,7 +189,7 @@ watch(selectedBranch, async (_, previous) => {
 watch([search, statusFilter, selectedArea], () => { tablePage.value = 1 })
 watch([areas], () => { areaPage.value = Math.min(areaPage.value, areaPageCount.value) })
 watch([filteredTables], () => { tablePage.value = Math.min(tablePage.value, tablePageCount.value) })
-onMounted(loadAll)
+onMounted(() => loadAll(true))
 </script>
 
 <template>

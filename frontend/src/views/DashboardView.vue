@@ -38,16 +38,16 @@ const money = value => new Intl.NumberFormat('vi-VN', {
 }).format(Number(value || 0))
 const failure = e => e?.response?.data?.message || e?.message || 'Không tải được dữ liệu.'
 
-async function loadBranches() {
+async function loadBranches(opening = false) {
   loadingBranches.value = true
   error.value = ''
   try {
-    const { data } = await api.get('/branches')
+    const { data } = await (opening ? api.openList : api.get)('/branches')
     branches.value = Array.isArray(data) ? data : []
     if (!branches.value.some(x => String(x.MaCS) === selectedBranch.value)) {
       selectedBranch.value = branches.value[0] ? String(branches.value[0].MaCS) : ''
     }
-    await loadMetrics()
+    await loadMetrics(opening)
   } catch (e) {
     error.value = 'Không tải được cơ sở: ' + failure(e)
   } finally {
@@ -55,7 +55,8 @@ async function loadBranches() {
   }
 }
 
-async function loadMetrics() {
+async function loadMetrics(opening = false) {
+  const fetchList = opening === true ? api.openList : api.get
   const id = ++sequence
   error.value = ''
   categories.value = []
@@ -70,13 +71,13 @@ async function loadMetrics() {
   }
   loadingMetrics.value = true
   const jobs = []
-  if (maySeeCategories.value) jobs.push({ name: 'Danh mục', key: 'categories', task: api.get('/categories') })
-  if (maySeeMenu.value) jobs.push({ name: 'Thực đơn', key: 'menu', task: api.get('/menu-items', { params: { MaCS: selectedBranch.value } }) })
-  if (maySeeFinance.value) jobs.push({ name: 'Tài chính', key: 'finance', task: api.get('/finance/dashboard', {
+  if (maySeeCategories.value) jobs.push({ name: 'Danh mục', key: 'categories', task: fetchList('/categories') })
+  if (maySeeMenu.value) jobs.push({ name: 'Thực đơn', key: 'menu', task: fetchList('/menu-items', { params: { MaCS: selectedBranch.value } }) })
+  if (maySeeFinance.value) jobs.push({ name: 'Tài chính', key: 'finance', task: fetchList('/finance/dashboard', {
     params: { MaCS: selectedBranch.value, from: from.value, to: to.value },
   }) })
 
-  if (maySeeInventory.value) jobs.push({ name: 'Kho', key: 'inventory', task: api.get('/inventory/dashboard', { params: { MaCS: selectedBranch.value } }) })
+  if (maySeeInventory.value) jobs.push({ name: 'Kho', key: 'inventory', task: fetchList('/inventory/dashboard', { params: { MaCS: selectedBranch.value } }) })
 
   // Các nguồn dữ liệu độc lập được tải đồng thời. Một phần lỗi không làm mất tất cả dữ liệu.
   const results = await Promise.allSettled(jobs.map(x => x.task))
@@ -100,7 +101,7 @@ async function loadMetrics() {
   loadingMetrics.value = false
 }
 function refresh() { void loadBranches() }
-onMounted(refresh)
+onMounted(() => loadBranches(true))
 onUnmounted(() => { sequence++ })
 </script>
 

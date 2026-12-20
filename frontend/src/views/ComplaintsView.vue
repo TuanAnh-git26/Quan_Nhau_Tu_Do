@@ -35,31 +35,33 @@ async function initialize() {
   loading.value = true
   error.value = ''
   try {
-    const response = await api.get('/branches')
+    const response = await api.openList('/branches')
     branches.value = Array.isArray(response.data) ? response.data : response.data?.data || []
     branchId.value = String(branches.value.find(x => String(x.MaCS) === String(props.user?.MaCS))?.MaCS || branches.value[0]?.MaCS || '')
-    await changeBranch()
+    await changeBranch(true)
   } catch (e) {
     error.value = message(e)
   } finally { loading.value = false }
 }
-async function changeBranch() {
+async function changeBranch(opening = false) {
+  const fetchList = opening === true ? api.openList : api.get
   if (!branchId.value) return
   page.value = 1
   try {
     const [response] = await Promise.all([
-      api.get('/tables', { params: { MaCS: Number(branchId.value) } }), loadRows()
+      fetchList('/tables', { params: { MaCS: Number(branchId.value) } }), loadRows(opening)
     ])
     const payload = response.data?.data || response.data
     tables.value = Array.isArray(payload) ? payload : payload?.data || []
   } catch (e) { error.value = message(e) }
 }
-async function loadRows() {
+async function loadRows(opening = false) {
+  const fetchList = opening === true ? api.openList : api.get
   if (!branchId.value) return
   loading.value = true
   error.value = ''
   try {
-    const response = await api.get('/complaints', { params: {
+    const response = await fetchList('/complaints', { params: {
       MaCS: Number(branchId.value), TrangThai: statusFilter.value || undefined,
       q: q.value.trim() || undefined, page: page.value, per_page: perPage,
     } })

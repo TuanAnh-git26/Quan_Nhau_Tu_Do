@@ -76,14 +76,15 @@ async function loadEmployees() {
     error.value = 'Không tải được nhân viên: ' + err(e)
   }
 }
-async function load() {
+async function load(opening = false) {
+  const fetchList = opening === true ? api.openList : api.get
   if (!branch.value || !tabs.value.some(x => x.id === tab.value)) return
   const id = ++requestSequence
   busy.value = true
   error.value = ''
   try {
     if (tab.value === 'overview') {
-      const { data } = await api.get('/finance/dashboard', { params: { MaCS: branch.value, from: from.value, to: to.value } })
+      const { data } = await fetchList('/finance/dashboard', { params: { MaCS: branch.value, from: from.value, to: to.value } })
       if (id === requestSequence) { stats.value = data; rows.value = []; total.value = 0 }
     } else {
       const endpoints = {
@@ -92,7 +93,7 @@ async function load() {
       }
       const params = { page: page.value, per_page: pageSize, MaCS: branch.value }
       if (['reconciliation', 'vouchers'].includes(tab.value)) { params.from = from.value; params.to = to.value }
-      const { data } = await api.get(endpoints[tab.value], { params })
+      const { data } = await fetchList(endpoints[tab.value], { params })
       if (id === requestSequence) {
         rows.value = Array.isArray(data) ? data.slice((page.value - 1) * pageSize, page.value * pageSize) : data?.data || []
         total.value = Array.isArray(data) ? data.length : data?.total || 0
@@ -116,11 +117,11 @@ async function selectBranch() {
 }
 async function init() {
   try {
-    const { data } = await api.get('/branches')
+    const { data } = await api.openList('/branches')
     branches.value = Array.isArray(data) ? data : data?.data || []
     if (!branches.value.some(x => String(x.MaCS) === branch.value)) branch.value = String(branches.value[0]?.MaCS || '')
     // Chỉ tải một lần khi mở màn hình, không sử dụng watcher gây request lặp.
-    await Promise.all([loadEmployees(), load()])
+    await Promise.all([loadEmployees(), load(true)])
   } catch (e) { error.value = err(e) }
 }
 function open(row = null) {

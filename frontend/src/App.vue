@@ -103,7 +103,9 @@ const navigation = computed(() =>
 
 const currentPage = ref(readLocation(user.value, navigation.value))
 watch([user, currentPage], ([profile, page], [previous]) => {
-  if (profile !== previous) clearReads()
+  if (locationKey(profile) !== locationKey(previous) ||
+      profile?.TenVaiTro !== previous?.TenVaiTro ||
+      JSON.stringify(profile?.Quyen) !== JSON.stringify(previous?.Quyen)) clearReads()
   rememberLocation(profile, page)
 }, { immediate: true, flush: 'sync' })
 
@@ -250,17 +252,23 @@ function expired() {
   currentPage.value = 'dashboard'
 }
 
+function invalidateOtherSession(event) {
+  if (!event.key || event.key === PROFILE_KEY) clearReads()
+}
+
 // KHI MỞ WEBSITE:
 // 1. Hiện form đăng nhập ngay.
 // 2. Khôi phục phiên đăng nhập (nếu còn).
 onMounted(() => {
   window.addEventListener('qntd-session-expired', expired)
+  window.addEventListener('storage', invalidateOtherSession)
 
   void restoreSession()
 })
 
 onUnmounted(() => {
   window.removeEventListener('qntd-session-expired', expired)
+  window.removeEventListener('storage', invalidateOtherSession)
 })
 </script>
 

@@ -83,10 +83,11 @@ function emptyForm() {
   return tab.value === 'payrolls' ? { PhuCap: 0, Thuong: 0, KhauTru: 0 } :
     Object.fromEntries(formFields.value.map(([key]) => [key, ['MaCS','MaNV','MaCa','MaVT'].includes(key) ? '' : '']))
 }
-async function base() {
+async function base(opening = false) {
+  const fetchList = opening ? api.openList : api.get
   contextError.value = ''
   try {
-    const branchResult = await api.get('/branches')
+    const branchResult = await api.openList('/branches')
     branches.value = result(branchResult.data).data
     if (!branches.value.some(x => String(x.MaCS) === branch.value)) {
       branch.value = String(branches.value[0]?.MaCS || '')
@@ -95,9 +96,9 @@ async function base() {
     const params = branch.value ? { MaCS: branch.value } : {}
     if (props.user.TenVaiTro === 'Ke toan') return
     const [positionsResult, employeesResult, shiftsResult] = await Promise.allSettled([
-      api.get('/hr/positions'),
-      api.get('/hr/employees', { params: { ...params, per_page: 100 } }),
-      api.get('/hr/shifts', { params })
+      fetchList('/hr/positions'),
+      fetchList('/hr/employees', { params: { ...params, per_page: 100 } }),
+      fetchList('/hr/shifts', { params })
     ])
     if (positionsResult.status === 'fulfilled') positions.value = result(positionsResult.value.data).data
     else contextError.value += ' Không tải được vị trí: ' + err(positionsResult.reason)
@@ -108,7 +109,8 @@ async function base() {
   } catch (e) { contextError.value = 'Lỗi dữ liệu nền: ' + err(e) }
 }
 let requestId = 0
-async function load() {
+async function load(opening = false) {
+  const fetchList = opening === true ? api.openList : api.get
   const id = ++requestId
   busy.value = true
   error.value = ''
@@ -119,8 +121,8 @@ async function load() {
     if (q.value && ['employees','contracts','payrolls'].includes(tab.value)) params.q = q.value
     if (tab.value === 'payrolls') params.KyLuong = month.value + '-01'
     // Show the list as soon as it arrives, even if the totals take longer.
-    const list = api.get('/hr/' + tab.value, { params })
-    api.get('/hr/dashboard', { params: { MaCS: branch.value || undefined } })
+    const list = fetchList('/hr/' + tab.value, { params })
+    fetchList('/hr/dashboard', { params: { MaCS: branch.value || undefined } })
       .then(({ data }) => {
         if (id === requestId) dashboard.value = data?.data ?? data
       })
@@ -224,8 +226,8 @@ watch([tab, branch, month], async () => {
 })
 watch(page, load)
 onMounted(() => {
-  if (branch.value) void load()
-  void base()
+  if (branch.value) void load(true)
+  void base(true)
 })
 </script>
 

@@ -186,7 +186,7 @@ function requestSummary(row) {
 }
 async function loadBase() {
   try {
-    const branchResponse = await api.get('/branches')
+    const branchResponse = await api.openList('/branches')
     branches.value = branchResponse.data || []
 
     if (!branchId.value && branches.value.length) {
@@ -200,7 +200,8 @@ async function loadBase() {
 let inventoryRequest = 0
 const pendingLists = ref(new Set())
 const loadingList = computed(() => pendingLists.value.has(activeTab.value))
-async function loadAll() {
+async function loadAll(opening = false) {
+  const fetchList = opening === true ? api.openList : api.get
   if (!branchId.value) return
   const id = ++inventoryRequest
   loading.value = true
@@ -223,7 +224,7 @@ async function loadAll() {
   try {
     const results = await Promise.allSettled(lists.map(async ([key, target, url, , query]) => {
       try {
-        const { data } = await api.get(url, { params: query })
+        const { data } = await fetchList(url, { params: query })
         if (id === inventoryRequest) target.value = data || (target === dashboard ? {} : [])
       } finally {
         if (id === inventoryRequest) pendingLists.value.delete(key)
@@ -244,7 +245,7 @@ async function loadAll() {
 
 onMounted(async () => {
   await loadBase()
-  await loadAll()
+  await loadAll(true)
 })
 
 watch(branchId, async (next, previous) => {

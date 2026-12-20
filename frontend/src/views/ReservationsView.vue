@@ -85,21 +85,22 @@ async function loadInitial() {
   loading.value = true
   error.value = ''
   try {
-    const { data } = await api.get('/branches')
+    const { data } = await api.openList('/branches')
     branches.value = Array.isArray(data) ? data : []
     if (!selectedBranch.value && branches.value.length) selectedBranch.value = String(branches.value[0].MaCS)
-    await loadBranchData()
+    await loadBranchData(true)
   } catch (e) {
     error.value = readError(e, 'Không thể tải dữ liệu đặt bàn.')
   } finally {
     loading.value = false
   }
 }
-async function loadBranchData() {
+async function loadBranchData(opening = false) {
+  const fetchList = opening === true ? api.openList : api.get
   if (!selectedBranch.value) return
   const [emp, list] = await Promise.all([
-    api.get('/employees', { params: { MaCS: selectedBranch.value } }),
-    api.get('/reservations', { params: { MaCS: selectedBranch.value } })
+    fetchList('/employees', { params: { MaCS: selectedBranch.value } }),
+    fetchList('/reservations', { params: { MaCS: selectedBranch.value } })
   ])
   employees.value = Array.isArray(emp.data) ? emp.data : []
   reservations.value = Array.isArray(list.data) ? list.data : []

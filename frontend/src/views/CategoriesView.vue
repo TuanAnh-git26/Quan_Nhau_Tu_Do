@@ -124,12 +124,12 @@ watch(filteredCategories, () => {
 // TẢI DANH MỤC
 // ================================
 
-async function load() {
+async function load(opening = false) {
   loading.value = true
   error.value = ''
 
   try {
-    const response = await api.get('/categories')
+    const response = await (opening === true ? api.openList : api.get)('/categories')
     const data = response.data
 
     categories.value = Array.isArray(data)
@@ -281,7 +281,7 @@ function statusLabel(value) {
     : 'Ngừng hoạt động'
 }
 
-onMounted(load)
+onMounted(() => load(true))
 </script>
 
 <template>

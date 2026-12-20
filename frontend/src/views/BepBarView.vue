@@ -129,7 +129,7 @@ async function loadInitial() {
   loading.value = true
   error.value = ''
   try {
-    const { data } = await api.get('/branches')
+    const { data } = await api.openList('/branches')
     branches.value = Array.isArray(data) ? data : []
     if (branches.value.length) {
       selectedBranch.value = String(branches.value[0].MaCS)

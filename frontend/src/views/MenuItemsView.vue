@@ -108,30 +108,27 @@ function normalizeList(data) {
   return []
 }
 
+function setCategories({ data }) {
+  categories.value = normalizeList(data).sort((a, b) => Number(a.MaDM) - Number(b.MaDM))
+}
+
+async function loadCategories() {
+  const failed = () => { error.value = 'Không cập nhật được danh mục. Hãy thử làm mới trang.' }
+  try {
+    setCategories(await api.openList('/categories', {}, setCategories, failed))
+  } catch { failed() }
+}
+
 async function loadBase() {
   try {
-    const [categoryResponse, branchResponse] =
-      await Promise.all([
-        api.get('/categories'),
-        api.get('/branches')
-      ])
-
-    categories.value = normalizeList(categoryResponse.data)
-      .sort((a, b) => Number(a.MaDM) - Number(b.MaDM))
-
-    branches.value = normalizeList(branchResponse.data)
-      .sort((a, b) => Number(a.MaCS) - Number(b.MaCS))
-
-    if (
-      !selectedBranch.value &&
-      branches.value.length
-    ) {
+    const { data } = await api.openList('/branches')
+    branches.value = normalizeList(data).sort((a, b) => Number(a.MaCS) - Number(b.MaCS))
+    if (!selectedBranch.value && branches.value.length) {
       selectedBranch.value = String(branches.value[0].MaCS)
+      await loadItems(true)
     }
-
   } catch {
-    error.value =
-      'Không tải được danh mục hoặc cơ sở. Vui lòng kiểm tra kết nối máy chủ.'
+    error.value = 'Không tải được cơ sở. Vui lòng kiểm tra kết nối máy chủ.'
   }
 }
 
@@ -140,7 +137,7 @@ async function loadBase() {
 // ================================
 
 let itemRequest = 0
-async function loadItems() {
+async function loadItems(opening = false) {
   const id = ++itemRequest
   if (!selectedBranch.value) {
     items.value = []
@@ -167,14 +164,16 @@ async function loadItems() {
       params.TrangThai = statusFilter.value
     }
 
-    const response = await api.get('/menu-items', {
-      params
-    })
-
-    if (id !== itemRequest) return
-    items.value = normalizeList(response.data)
-      .sort((a, b) => Number(a.MaMon) - Number(b.MaMon))
-
+    const apply = ({ data }) => {
+      if (id !== itemRequest) return
+      items.value = normalizeList(data).sort((a, b) => Number(a.MaMon) - Number(b.MaMon))
+    }
+    const response = opening === true
+      ? await api.openList('/menu-items', { params }, apply, () => {
+          if (id === itemRequest) error.value = 'Chưa cập nhật được thực đơn. Hãy bấm Làm mới dữ liệu.'
+        })
+      : await api.get('/menu-items', { params })
+    apply(response)
   } catch (e) {
     if (id !== itemRequest) return
     error.value =
@@ -381,9 +380,9 @@ function departmentName(value) {
 // KHỞI TẠO
 // ================================
 
-onMounted(async () => {
-  await loadBase()
-  await loadItems()
+onMounted(() => {
+  void loadBase()
+  void loadCategories()
 })
 </script>
 
@@ -520,7 +519,7 @@ onMounted(async () => {
 
       <button
         class="secondary-btn"
-        @click="loadItems"
+        @click="loadItems()"
         :disabled="loading"
       >
         ↻ {{ loading ? 'Đang tải...' : 'Làm mới dữ liệu' }}

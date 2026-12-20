@@ -43,7 +43,7 @@ async function init(){
   if (admin.value) {
     const [b, e] = await Promise.allSettled([
 
-      api.get('/branches'),
+      api.openList('/branches'),
       api.get('/hr/employees',{params:{per_page:100,MaCS:props.user.MaCS||undefined}}),
       loadRoles()
     ])
