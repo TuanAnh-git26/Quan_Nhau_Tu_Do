@@ -1,4 +1,5 @@
 <script setup>
+import OrderNotifications from '../components/OrderNotifications.vue'
 import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import PaginationBar from '../components/PaginationBar.vue'
@@ -7,9 +8,13 @@ import { submit, pending } from '../services/outbox'
 const props = defineProps({ user: {type: Object, required: true} })
 const can = uc => props.user.Quyen.includes('*') || props.user.Quyen.includes(uc)
 const ready = ref([])
+let notificationRequest = 0
 async function loadReady() {
+  const request = ++notificationRequest
+  const branch = selectedBranch.value
   if (!selectedBranch.value || !can('UC2.4')) return
   const {data} = await api.get('/service-notifications', { params: {MaCS: selectedBranch.value} })
+  if (request !== notificationRequest || branch !== selectedBranch.value) return
   ready.value = data.filter(x => !x.DaDoc)
 }
 async function markReady(item) {
@@ -37,7 +42,6 @@ const selectedTable = ref('')
 const selectableTables = computed(() => tables.value.filter(x => x.TrangThai !== 'Ngung su dung'))
 const held = computed(() => selectableTables.value.find(t => String(t.MaBan) === selectedTable.value)?.TrangThai === 'Dang giu cho')
 const { page: tablePage, rows: visibleTables } = usePagedRows(selectableTables)
-const { page: readyPage, rows: visibleReady } = usePagedRows(ready)
 watch(selectedTable, value => {
   if (order.value && String(order.value.MaBan) !== value) {
     if (order.value.local && order.value.ChiTiet.length && !confirm('Bỏ bản nháp chưa gửi để đổi bàn?')) {
@@ -372,7 +376,8 @@ async function createQuickEmployee() {
 }
 
 watch(selectedBranch, async (_, previous) => {
-  tablePage.value = readyPage.value = 1
+  ready.value = []
+  tablePage.value = 1
   selectedTable.value = ''
   selectedOrderId.value = null
   order.value = null
@@ -403,13 +408,11 @@ useResume(() => {
 
 <template>
   <div class="ui-view ui-view--orders">
-  <div v-for="item in visibleReady" :key="item.MaTB" :class="['alert', item.ChoNguyenLieu ? 'error' : 'success']" role="status">
-    {{ item.NoiDung }} <button class="text-btn" @click="markReady(item)">Đã đọc</button>
-  </div>
-  <PaginationBar v-if="ready.length > PAGE_SIZE" v-model:page="readyPage" :total="ready.length" />
   <div class="module-header page-heading">
     <PageIntro page="orders" />
-    <div class="page-heading-actions"><button class="secondary-btn" :disabled="loading" @click="refreshAll">↻ Làm mới</button></div>
+    <div class="page-heading-actions">
+      <OrderNotifications :items="ready" :account="user.MaTK" :branch="selectedBranch" @read="markReady" />
+      <button class="secondary-btn" :disabled="loading" @click="refreshAll">↻ Làm mới</button></div>
   </div>
   <div v-if="error" class="alert error">{{ error }}</div>
   <div v-if="success" class="alert success">{{ success }}</div>
