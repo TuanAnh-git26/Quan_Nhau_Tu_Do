@@ -1,4 +1,5 @@
 <script setup>
+import ToastMessage from '../components/ToastMessage.vue'
 import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
@@ -209,7 +210,8 @@ useResume(() => {
   <div class="ui-view ui-view--system">
   <div class="qntd-module space-y-5 text-slate-800">
     <header class="module-header flex flex-wrap items-center justify-between"><PageIntro page="system" /><p class="text-sm text-slate-500">Đăng nhập: {{ user.TenDangNhap }}</p></header>
-    <div v-if="error" class="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{{ error }}</div><div v-if="notice" class="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{{ notice }}</div>
+    <ToastMessage v-if="error && !modal" :key="'error:' + error" kind="error">{{ error }}</ToastMessage>
+    <ToastMessage v-if="notice" :key="'notice:' + notice" :kind="notice.startsWith('Đã ') ? 'success' : 'info'" @dismiss="notice = ''">{{ notice }}</ToastMessage>
     <div class="flex flex-wrap gap-2 rounded-xl border bg-white p-2"><button v-for="t in tabs" :key="t.id" class="rounded-lg px-4 py-2 text-sm font-semibold" :class="tab===t.id?'bg-slate-800 text-white':'hover:bg-slate-100'" @click="tab=t.id">{{ t.name }}</button></div>
     <section class="rounded-xl border bg-white p-4">
       <template v-if="tab==='roles'"><div class="mb-4 flex flex-wrap items-center gap-2"><label class="text-sm">Chọn vai trò<select v-model="chosenRole" class="ml-2 w-auto rounded border p-2" @change="loadRights"><option v-for="role in roles" :key="role.MaVaiTro" :value="String(role.MaVaiTro)">{{ role.TenVaiTro }}</option></select></label><button class="rounded border px-4 py-2 text-sm disabled:opacity-50" :disabled="busy" @click="openRole">Thêm vai trò</button><button class="rounded bg-slate-800 px-4 py-2 text-sm text-white disabled:opacity-50" :disabled="busy" @click="saveRights">Lưu quyền</button></div><div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"><label v-for="[code,name] in allUcs" :key="code" class="flex items-start gap-2 rounded-lg border p-2 text-xs"><input v-model="roleRights" @change="rightsDirty = true" :value="code" type="checkbox" class="mt-0.5 w-auto" /><span>{{ name }}</span></label></div></template>

@@ -1,4 +1,5 @@
 <script setup>
+import ToastMessage from '../components/ToastMessage.vue'
 import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
@@ -225,9 +226,9 @@ useResume(() => {
       <PageIntro page="hr" />
       <button class="rounded-lg border bg-white px-4 py-2 text-sm" @click="base().then(load)">↻ Làm mới</button>
     </header>
-    <div v-if="contextError" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-700">{{ contextError }}</div>
-    <div v-if="error" class="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{{ error }}</div>
-    <div v-if="success" class="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{{ success }}</div>
+    <ToastMessage v-if="contextError" :key="'contextError:' + contextError" kind="warning">{{ contextError }}</ToastMessage>
+    <ToastMessage v-if="error" :key="'error:' + error" kind="error">{{ error }}</ToastMessage>
+    <ToastMessage v-if="success" :key="'success:' + success" kind="success" @dismiss="success = ''">{{ success }}</ToastMessage>
     <p v-for="warning in payrollWarnings" :key="warning" class="rounded-lg bg-amber-50 p-3 text-xs text-amber-700">{{ warning }}</p>
     <div class="grid gap-3 md:grid-cols-4">
       <div v-for="[key,label] in [['TongNhanVien','Tổng nhân viên'], ['DangLam','Đang làm'], ['DaCheckIn','Đã check-in hôm nay'], ['BangLuongChoKeToan','Lương chờ kế toán']]" :key="key" class="rounded-xl border bg-white p-4">

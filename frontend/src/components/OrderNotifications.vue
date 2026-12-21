@@ -1,6 +1,7 @@
 <script setup>
+import ToastMessage from './ToastMessage.vue'
 import { computed, onActivated, onDeactivated, onUnmounted, ref, watch } from 'vue'
-import { Bell, CheckCircle2, AlertTriangle, X } from 'lucide-vue-next'
+import { Bell, X } from 'lucide-vue-next'
 
 const props = defineProps({
   items: { type: Array, required: true },
@@ -14,11 +15,10 @@ const active = ref(true)
 const preview = ref([])
 const warning = computed(() => preview.value.some(item => item.ChoNguyenLieu))
 const storageKey = computed(() => 'pos:shown:' + props.account + ':' + props.branch)
-let timer
+const batch = ref(0)
 let seen = new Set()
 
 function hide() {
-  clearTimeout(timer)
   preview.value = []
 }
 function showList() {
@@ -57,7 +57,7 @@ watch([() => props.items, active], ([items, visible]) => {
   if (open.value) return
   hide()
   preview.value = fresh
-  timer = setTimeout(hide, 5000)
+  batch.value++
 }, { immediate: true })
 </script>
 
@@ -67,17 +67,14 @@ watch([() => props.items, active], ([items, visible]) => {
     @click="open ? open = false : showList()">
     <Bell :size="17" aria-hidden="true" /> {{ items.length }}
   </button>
+  <ToastMessage v-if="active && preview.length" :key="batch"
+    :kind="warning ? 'warning' : 'success'" @dismiss="hide"
+    :title="preview.length > 1 ? preview.length + ' thông báo mới' : warning ? 'Thiếu nguyên liệu' : 'Món đã hoàn tất'">
+    <p v-for="item in preview.slice(0, 2)" :key="item.MaTB">{{ item.NoiDung }}</p>
+    <button v-if="preview.length > 1" type="button" @click="showList">Xem tất cả ({{ items.length }})</button>
+    <button v-else type="button" @click="$emit('read', preview[0])">Đã đọc</button>
+  </ToastMessage>
   <Teleport to="body">
-    <aside v-if="active && preview.length" class="pos-note toast" :class="{ warning }" role="status">
-      <component :is="warning ? AlertTriangle : CheckCircle2" :size="20" aria-hidden="true" />
-      <div>
-        <strong>{{ preview.length > 1 ? preview.length + ' thông báo mới' : warning ? 'Thiếu nguyên liệu' : 'Món đã hoàn tất' }}</strong>
-        <p v-for="item in preview.slice(0, 2)" :key="item.MaTB">{{ item.NoiDung }}</p>
-        <button v-if="preview.length > 1" type="button" @click="showList">Xem tất cả ({{ items.length }})</button>
-        <button v-else type="button" @click="$emit('read', preview[0])">Đã đọc</button>
-      </div>
-      <button type="button" class="close" aria-label="Ẩn thông báo" @click="hide"><X :size="17" /></button>
-    </aside>
     <aside v-if="active && open" class="pos-note inbox" aria-label="Thông báo chưa đọc" @keydown.esc="open = false">
       <header>
         <strong>Chưa đọc ({{ items.length }})</strong>
@@ -101,11 +98,7 @@ watch([() => props.items, active], ([items, visible]) => {
   box-shadow:0 8px 32px #102b4526;
   color:#193c52; font-size:14px; line-height:1.5; overflow-wrap:anywhere;
 }
-.toast { display:grid; grid-template-columns:auto 1fr auto; gap:10px; padding:16px; border-left:4px solid #16805c; }
-.toast > svg, .toast strong { color:#126747; }
-.toast > svg { margin-top:1px; }
-.toast.warning { border-left-color:#cb7822; }
-.warning > svg, .warning strong, .warning p { color:#8d470e; }
+.warning p { color:#8d470e; }
 .pos-note p { margin:4px 0 0; font-size:13px; }
 .pos-note button { border:none; background:transparent; font:inherit; font-size:13px; font-weight:700; color:#185977; cursor:pointer; padding:6px 0; }
 .pos-note button:hover { text-decoration:underline; }

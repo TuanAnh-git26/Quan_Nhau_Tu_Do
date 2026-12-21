@@ -1,4 +1,5 @@
 <script setup>
+import ToastMessage from '../components/ToastMessage.vue'
 import IncomeLabel from '../components/IncomeLabel.vue'
 import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
@@ -194,8 +195,8 @@ useResume(() => {
   <div class="ui-view ui-view--finance">
   <div class="qntd-module space-y-5 text-slate-800">
     <header class="module-header flex flex-wrap items-start justify-between gap-3"><PageIntro page="finance" /><button class="rounded-lg border bg-white px-4 py-2 text-sm" :disabled="busy" @click="load">↻ Làm mới</button></header>
-    <div v-if="error" role="alert" class="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{{ error }}</div>
-    <div v-if="notice" class="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{{ notice }}</div>
+    <ToastMessage v-if="error && !modal" :key="'error:' + error" kind="error">{{ error }}</ToastMessage>
+    <ToastMessage v-if="notice" :key="'notice:' + notice" :kind="notice.startsWith('Đã ') ? 'success' : 'info'" @dismiss="notice = ''">{{ notice }}</ToastMessage>
     <div class="flex flex-wrap gap-2 rounded-xl border bg-white p-2">
       <button v-for="t in tabs" :key="t.id" class="rounded-lg px-3 py-2 text-xs font-semibold" :class="tab === t.id ? 'bg-slate-800 text-white' : 'hover:bg-slate-100'" @click="selectTab(t.id)">{{ t.label }}</button>
     </div>

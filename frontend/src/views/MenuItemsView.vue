@@ -1,5 +1,6 @@
 
 <script setup>
+import ToastMessage from '../components/ToastMessage.vue'
 import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { PAGE_SIZE } from '../services/paging'
@@ -418,13 +419,9 @@ useResume(() => {
     </div>
   </div>
 
-  <div v-if="error" class="alert error">
-    {{ error }}
-  </div>
+  <ToastMessage v-if="error" :key="'error:' + error" kind="error">{{ error }}</ToastMessage>
 
-  <div v-if="success" class="alert success">
-    {{ success }}
-  </div>
+  <ToastMessage v-if="success" :key="'success:' + success" kind="success" @dismiss="success = ''">{{ success }}</ToastMessage>
 
   <!-- THỐNG KÊ -->
 

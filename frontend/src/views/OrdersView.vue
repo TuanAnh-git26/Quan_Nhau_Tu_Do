@@ -1,4 +1,5 @@
 <script setup>
+import ToastMessage from '../components/ToastMessage.vue'
 import OrderNotifications from '../components/OrderNotifications.vue'
 import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
@@ -414,8 +415,8 @@ useResume(() => {
       <OrderNotifications :items="ready" :account="user.MaTK" :branch="selectedBranch" @read="markReady" />
       <button class="secondary-btn" :disabled="loading" @click="refreshAll">↻ Làm mới</button></div>
   </div>
-  <div v-if="error" class="alert error">{{ error }}</div>
-  <div v-if="success" class="alert success">{{ success }}</div>
+  <ToastMessage v-if="error" :key="'error:' + error" kind="error">{{ error }}</ToastMessage>
+  <ToastMessage v-if="success" :key="'success:' + success" :kind="success.startsWith('Đã ') ? 'success' : 'info'" @dismiss="success = ''">{{ success }}</ToastMessage>
 
   <section class="panel pos-filters">
     <div class="filter-field"><label>Cơ sở</label><select v-model="selectedBranch"><option v-for="b in branches" :key="b.MaCS" :value="String(b.MaCS)">{{ b.TenCS }}</option></select></div>

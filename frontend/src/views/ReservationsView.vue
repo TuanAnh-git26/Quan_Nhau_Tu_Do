@@ -1,4 +1,5 @@
 <script setup>
+import ToastMessage from '../components/ToastMessage.vue'
 import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { PAGE_SIZE } from '../services/paging'
@@ -244,8 +245,8 @@ useResume(async () => {
     <div class="page-heading-actions"><button class="primary-btn" @click="openCreate">+ Tạo phiếu đặt bàn</button></div>
   </div>
 
-  <div v-if="error" class="alert error">{{ error }}</div>
-  <div v-if="success" class="alert success">{{ success }}</div>
+  <ToastMessage v-if="error" :key="'error:' + error" kind="error">{{ error }}</ToastMessage>
+  <ToastMessage v-if="success" :key="'success:' + success" kind="success" @dismiss="success = ''">{{ success }}</ToastMessage>
 
   <section class="panel reservation-toolbar">
     <div class="filter-field"><label>Cơ sở</label><select v-model="selectedBranch"><option v-for="b in branches" :key="b.MaCS" :value="String(b.MaCS)">{{ b.TenCS }}</option></select></div>

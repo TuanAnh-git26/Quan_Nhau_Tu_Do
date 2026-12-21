@@ -1,4 +1,5 @@
 <script setup>
+import ToastMessage from '../components/ToastMessage.vue'
 import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { PAGE_SIZE } from '../services/paging'
@@ -215,8 +216,8 @@ useResume(async () => {
     <div class="page-heading-actions"><button class="secondary-btn" :disabled="loading" @click="loadAll">↻ Làm mới</button></div>
   </div>
 
-  <div v-if="error" class="alert error">{{ error }}</div>
-  <div v-if="success" class="alert success">{{ success }}</div>
+  <ToastMessage v-if="error" :key="'error:' + error" kind="error">{{ error }}</ToastMessage>
+  <ToastMessage v-if="success" :key="'success:' + success" kind="success" @dismiss="success = ''">{{ success }}</ToastMessage>
 
   <section class="panel dining-filter">
     <div class="filter-field">

@@ -1,4 +1,6 @@
 <script setup>
+import ToastMessage from '../components/ToastMessage.vue'
+import OrderNotifications from '../components/OrderNotifications.vue'
 import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
@@ -63,7 +65,7 @@ const counts = ref(null)
 const pendingCount = computed(() => counts.value?.pending ?? items.value.filter(x => ['Cho che bien', 'Da nhan'].includes(x.TrangThaiMon)).length)
 const cookingCount = computed(() => counts.value?.cooking ?? items.value.filter(x => x.TrangThaiMon === 'Dang che bien').length)
 const completedCount = computed(() => counts.value?.completed ?? items.value.filter(x => x.TrangThaiMon === 'Hoan tat').length)
-const unreadNotificationCount = computed(() => notifications.value.filter(x => !x.DaDoc).length)
+const unreadNotices = computed(() => notifications.value.filter(x => !x.DaDoc))
 
 function readError(e, fallback) {
   if (e.response?.status === 409) return e.response?.data?.message || 'Món vừa được thiết bị khác cập nhật. Vui lòng tải lại.'
@@ -246,12 +248,13 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
       <div class="kitchen-heading-actions">
         <label class="branch-field">
           <span>Cơ sở</span>
-          <select v-model="selectedBranch" @change="noticePage = 1; loadItems()">
+          <select v-model="selectedBranch" @change="notifications = []; noticePage = 1; loadItems()">
             <option v-for="branch in branches" :key="branch.MaCS" :value="String(branch.MaCS)">
               {{ branch.TenCS }}
             </option>
           </select>
         </label>
+        <OrderNotifications :items="unreadNotices" :account="user.MaTK" :branch="selectedBranch" @read="markNotificationRead" />
         <button class="refresh-button" :disabled="loading || refreshing" @click="loadItems()">
           <span :class="{ spinning: refreshing || loading }">↻</span>
           Làm mới
@@ -291,11 +294,8 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
       </div>
     </div>
 
-    <div v-if="error" class="kitchen-alert error-alert">{{ error }}</div>
-    <div v-if="success" class="kitchen-alert success-alert">
-      <span>✓</span>{{ success }}
-      <button aria-label="Đóng thông báo" @click="success = ''">×</button>
-    </div>
+    <ToastMessage v-if="error" :key="'error:' + error" kind="error">{{ error }}</ToastMessage>
+    <ToastMessage v-if="success" :key="'success:' + success" kind="success" @dismiss="success = ''">{{ success }}</ToastMessage>
 
     <div class="kitchen-toolbar">
       <div class="board-title">
@@ -412,14 +412,11 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
       </section>
     </div>
 
-    <section class="service-notifications">
-      <header class="notifications-heading">
-        <div>
-          <h2>Thông báo Phục vụ</h2>
-          <p>Món hoàn tất được gửi thông báo đến nhân viên phụ trách order.</p>
-        </div>
-        <span class="notification-unread">{{ unreadNotificationCount }} chưa đọc</span>
-      </header>
+    <details class="service-notifications">
+      <summary class="notifications-heading">
+        <strong>Lịch sử thông báo phục vụ</strong>
+        <span class="notification-unread">{{ unreadNotices.length }} chưa đọc</span>
+      </summary>
       <div v-if="notifications.length" class="notification-list">
         <article v-for="notice in visibleNotices" :key="notice.MaTB" class="notification-row" :class="{ unread: !notice.DaDoc }">
           <span class="notification-check">✓</span>
@@ -433,7 +430,7 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
       </div>
       <div v-else class="notifications-empty">Chưa có thông báo món hoàn tất tại cơ sở này.</div>
       <PaginationBar v-if="notifications.length > perPage" v-model:page="noticePage" :total="notifications.length" />
-    </section>
+    </details>
 
     <div class="kitchen-footnote">
       <span>Quy trình: Chờ chế biến → Đã nhận → Đang chế biến → Hoàn tất.</span>
@@ -481,10 +478,6 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
 .kitchen-refresh-stat { justify-content:center; }
 .kitchen-refresh-stat strong { font-size:12px; }
 .live-dot { width:9px; height:9px; border-radius:50%; background:#2ca875; box-shadow:0 0 0 4px #e5f5ed; }
-.kitchen-alert { display:flex; align-items:center; gap:9px; padding:11px 14px; border-radius:8px; margin-bottom:12px; font-size:11px; }
-.error-alert { color:#a83f3a; background:#fff0ef; border:1px solid #f4d5d2; }
-.success-alert { color:#246d4f; background:#edf8f2; border:1px solid #d4ecdf; }
-.success-alert button { margin-left:auto; border:0; background:transparent; color:inherit; font-size:18px; }
 .kitchen-toolbar { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin:0 0 13px; }
 .board-title h2 { margin:0; color:#203348; font-size:15px; }
 .board-title span { display:block; margin-top:5px; color:#94a0ad; font-size:10px; }
@@ -537,9 +530,10 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
 .loading-spinner { width:18px; height:18px; border:2px solid #e5ebf0; border-top-color:#b17d43; border-radius:50%; animation:spin .8s linear infinite; }
 .kitchen-footnote { display:flex; justify-content:space-between; gap:15px; margin-top:13px; color:#9aa6b2; font-size:9px; }
 .service-notifications { margin-top:18px; padding:15px; border:1px solid #e5eaf0; border-radius:11px; background:#fff; }
-.notifications-heading { display:flex; align-items:center; justify-content:space-between; gap:15px; padding-bottom:12px; border-bottom:1px solid #edf0f3; }
-.notifications-heading h2 { margin:0; color:#203348; font-size:13px; }
-.notifications-heading p { margin:5px 0 0; color:#97a3ae; font-size:9px; }
+.notifications-heading { cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:15px; padding-bottom:12px; border-bottom:1px solid #edf0f3; }
+.notifications-heading strong { margin:0; color:#203348; font-size:13px; }
+.notifications-heading strong::before { content:'▸ '; }
+.service-notifications[open] .notifications-heading strong::before { content:'▾ '; }
 .notification-unread { padding:5px 9px; border-radius:20px; color:#94672f; background:#fbf2e7; font-size:9px; font-weight:800; white-space:nowrap; }
 .notification-list { display:flex; flex-direction:column; }
 .notification-row { display:flex; align-items:center; gap:11px; padding:11px 2px; border-bottom:1px solid #f0f2f5; }

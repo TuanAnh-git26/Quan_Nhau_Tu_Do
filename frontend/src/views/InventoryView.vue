@@ -1,4 +1,5 @@
 <script setup>
+import ToastMessage from '../components/ToastMessage.vue'
 import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
@@ -115,6 +116,11 @@ function money(value) {
 }
 function quantity(value) {
   return new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 }).format(Number(value || 0))
+}
+function stockQuantity(value, unit) {
+  if (value == null || value === '') return '—'
+  const label = String(unit || '').trim()
+  return label ? quantity(value) + '\u00a0' + (/^kg$/i.test(label) ? 'kg' : label) : quantity(value)
 }
 function dateTime(value) {
   if (!value) return '—'
@@ -618,8 +624,8 @@ useResume(async () => {
     </div>
   </div>
 
-  <div v-if="error" class="alert error">{{ error }}</div>
-  <div v-if="success" class="alert success">{{ success }}</div>
+  <ToastMessage v-if="error && modal !== 'stocktake'" :key="'error:' + error" kind="error">{{ error }}</ToastMessage>
+  <ToastMessage v-if="success" :key="'success:' + success" kind="success" @dismiss="success = ''">{{ success }}</ToastMessage>
 
   <section class="inventory-tabs">
     <button
@@ -645,18 +651,20 @@ useResume(async () => {
 
     <section class="panel">
       <div class="panel-heading">
-        <div><h2>Cảnh báo tồn kho thấp</h2><p class="panel-subtitle">Nguyên liệu có tồn thấp hơn mức tối thiểu</p></div>
+        <div><h2>Cảnh báo tồn kho thấp</h2><p class="panel-subtitle">Nguyên liệu có lượng dùng được thấp hơn mức tối thiểu</p></div>
         <button class="secondary-btn" @click="activeTab = 'ingredients'">Xem nguyên liệu</button>
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Nguyên liệu</th><th>Đơn vị</th><th>Tồn hiện tại</th><th>Mức tối thiểu</th><th>Trạng thái</th></tr></thead>
+          <thead><tr><th>Nguyên liệu</th><th class="stock-qty">Tồn hiện tại</th><th class="stock-qty">Dùng được</th><th class="stock-qty">Mức tối thiểu</th><th>Trạng thái</th></tr></thead>
           <tbody>
             <tr v-if="loadingList && !visibleRows.length"><td colspan="5" class="empty-state">Đang tải dữ liệu…</td></tr>
             <tr v-else-if="!lowStockItems.length"><td colspan="5" class="empty-state">Không có nguyên liệu nào dưới mức tồn tối thiểu.</td></tr>
             <tr v-for="item in visibleRows" :key="item.MaNL">
-              <td><strong>{{ item.TenNL }}</strong></td><td>{{ item.DonViTinh }}</td>
-              <td class="price-cell">{{ quantity(item.TonHienTai) }}<small class="block">Dùng được {{ quantity(item.KhaDung) }}</small></td><td>{{ quantity(item.TonToiThieu) }}</td>
+              <td><strong>{{ item.TenNL }}</strong></td>
+              <td class="stock-qty">{{ stockQuantity(item.TonHienTai, item.DonViTinh) }}</td>
+              <td class="stock-qty" :class="{ 'inventory-low': Number(item.KhaDung) < Number(item.TonToiThieu) }">{{ stockQuantity(item.KhaDung, item.DonViTinh) }}</td>
+              <td class="stock-qty">{{ stockQuantity(item.TonToiThieu, item.DonViTinh) }}</td>
               <td><span class="tag planned">Cần bổ sung</span></td>
             </tr>
           </tbody>
@@ -680,14 +688,15 @@ useResume(async () => {
         <div class="inventory-toolbar"><input aria-label="Tìm nguyên liệu" type="search" v-model="search" placeholder="Tìm nguyên liệu…" /><button class="primary-btn" @click="openIngredient">+ Thêm nguyên liệu</button></div>
       </div>
       <div class="table-wrap"><table>
-        <thead><tr><th>Mã</th><th>Tên nguyên liệu</th><th>Đơn vị</th><th>Tồn hiện tại</th><th>Tồn tối thiểu</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+        <thead><tr><th>Mã</th><th>Tên nguyên liệu</th><th class="stock-qty">Tồn hiện tại</th><th class="stock-qty">Dùng được</th><th class="stock-qty">Mức tối thiểu</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
         <tbody>
           <tr v-if="loadingList && !visibleRows.length"><td colspan="7" class="empty-state">Đang tải dữ liệu…</td></tr>
           <tr v-else-if="!filteredIngredients.length"><td colspan="7" class="empty-state">Chưa có nguyên liệu phù hợp.</td></tr>
           <tr v-for="item in visibleRows" :key="item.MaNL">
-            <td class="code-cell">#{{ item.MaNL }}</td><td><strong>{{ item.TenNL }}</strong></td><td>{{ item.DonViTinh }}</td>
-            <td :class="item.CanhBao ? 'price-cell inventory-low' : ''">{{ quantity(item.TonHienTai) }}<small class="block">Dùng được {{ quantity(item.KhaDung) }}</small></td>
-            <td>{{ quantity(item.TonToiThieu) }}</td><td><span :class="statusClass(item.TrangThai)">{{ item.TrangThai === 'Dang su dung' ? 'Đang sử dụng' : 'Ngừng sử dụng' }}</span></td>
+            <td class="code-cell">#{{ item.MaNL }}</td><td><strong>{{ item.TenNL }}</strong></td>
+              <td class="stock-qty">{{ stockQuantity(item.TonHienTai, item.DonViTinh) }}</td>
+              <td class="stock-qty" :class="{ 'inventory-low': Number(item.KhaDung) < Number(item.TonToiThieu) }">{{ stockQuantity(item.KhaDung, item.DonViTinh) }}</td>
+              <td class="stock-qty">{{ stockQuantity(item.TonToiThieu, item.DonViTinh) }}</td><td><span :class="statusClass(item.TrangThai)">{{ item.TrangThai === 'Dang su dung' ? 'Đang sử dụng' : 'Ngừng sử dụng' }}</span></td>
             <td><div class="actions"><button class="text-btn" @click="openIngredient(item)">Sửa</button><button v-if="item.TrangThai === 'Dang su dung'" class="text-btn danger-text" @click="disableIngredient(item)">Ngừng</button></div></td>
           </tr>
         </tbody>
@@ -936,6 +945,13 @@ useResume(async () => {
 
 
 <style scoped>
+.ui-view--inventory table :is(th,td).stock-qty {
+  text-align:right;
+  white-space:nowrap;
+  font-variant-numeric:tabular-nums;
+}
+.ui-view--inventory table td.stock-qty.inventory-low { border-radius:0; color:#99500e; font-weight:700; }
+
 .inventory-heading-tools,
 .inventory-toolbar,
 .inventory-tabs,
@@ -957,7 +973,6 @@ useResume(async () => {
 .inventory-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .inventory-quick-grid { margin-top: 18px; }
 .inventory-toolbar input { width: 210px; }
-.inventory-low { color: #c6534c !important; }
 .inventory-rejection { display: block; max-width: 220px; margin-top: 5px; color: #c6534c; font-size: 10px; white-space: normal; }
 .danger-text { color: #bd514a !important; }
 .text-btn { padding: 4px 3px; border: 0; background: transparent; color: #315d7c; font-size: 11px; font-weight: 700; white-space: nowrap; }

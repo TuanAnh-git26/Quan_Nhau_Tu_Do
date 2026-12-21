@@ -1,4 +1,5 @@
 <script setup>
+import ToastMessage from '../components/ToastMessage.vue'
 import IncomeLabel from '../components/IncomeLabel.vue'
 import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
@@ -19,12 +20,14 @@ const director = computed(() => props.user.TenVaiTro === 'Ban giam doc')
 const maySeeInventory = computed(() => has('UC4.1') || (director.value && has('UC4.7')))
 const approvals = ref([])
 const approving = ref(false)
+const success = ref('')
 const peak = computed(() => Math.max(1, ...(finance.value?.TheoNgay || []).map(x => Number(x.Tong))))
 async function approve(row) {
   if (approving.value || !confirm('Duyệt ' + row.label + ' · ' + money(row.amount) + '?')) return
   approving.value = true
   try {
     await api.post(row.url, { MaNVDuyet: props.user.MaNV, ...(row.po ? {} : { TrangThai: 'Da duyet' }) })
+    success.value = 'Đã duyệt ' + row.label + '.'
     await loadMetrics(false, true)
   } catch (e) { error.value = failure(e) }
   finally { approving.value = false }
@@ -155,7 +158,8 @@ useResume(() => selectedBranch.value ? loadMetrics(false, true) : loadBranches()
       <button class="rounded-lg border bg-white px-4 py-2 text-sm disabled:opacity-50" :disabled="loadingBranches || loadingMetrics" @click="refresh">↻ Làm mới</button>
     </header>
 
-    <div v-if="error" role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{{ error }}</div>
+    <ToastMessage v-if="error" :key="'error:' + error" kind="error">{{ error }}</ToastMessage>
+    <ToastMessage v-if="success" :key="'success:' + success" kind="success" @dismiss="success = ''">{{ success }}</ToastMessage>
     <section class="filter-bar flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4">
       <label class="min-w-52 flex-1 text-sm font-semibold">Cơ sở
         <select v-model="selectedBranch" class="mt-1 block w-full rounded-lg border p-2" :disabled="loadingBranches" @change="loadMetrics">

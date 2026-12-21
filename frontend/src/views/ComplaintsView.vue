@@ -1,4 +1,5 @@
 <script setup>
+import ToastMessage from '../components/ToastMessage.vue'
 import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { PAGE_SIZE } from '../services/paging'
@@ -132,8 +133,8 @@ useResume(() => {
       <button class="btn primary" :disabled="!canCreate || loading" @click="openCreate">+ Tạo phiếu khiếu nại</button>
     </header>
     <p v-if="!loading && !canCreate && !error" class="hint">Cần liên kết tài khoản với nhân viên đang làm tại cơ sở để tạo phiếu.</p>
-    <div v-if="error && !editOpen && !createOpen" class="alert error" role="alert">{{ error }}</div>
-    <div v-if="success" class="alert success" role="status">{{ success }}</div>
+    <ToastMessage v-if="error && !editOpen && !createOpen" :key="'error:' + error" kind="error">{{ error }}</ToastMessage>
+    <ToastMessage v-if="success" :key="'success:' + success" kind="success" @dismiss="success = ''">{{ success }}</ToastMessage>
     <section class="panel">
       <div class="filters">
         <label>Cơ sở<select v-model="branchId" @change="changeBranch"><option v-for="b in branches" :key="b.MaCS" :value="String(b.MaCS)">{{ b.TenCS }}</option></select></label>

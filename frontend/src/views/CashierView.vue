@@ -26,8 +26,8 @@
         </div>
       </header>
 
-      <div v-if="error" class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{{ error }}</div>
-      <div v-if="notice" class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{{ notice }}</div>
+      <ToastMessage v-if="error" :key="'error:' + error" kind="error">{{ error }}</ToastMessage>
+      <ToastMessage v-if="notice" :key="'notice:' + notice" :kind="notice.startsWith('Đã ') ? 'success' : 'info'" @dismiss="notice = ''">{{ notice }}</ToastMessage>
       <div v-if="!MaCS || !MaNV" class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
         Vui lòng chọn cơ sở và nhân viên thu ngân trước khi thao tác.
       </div>
@@ -231,6 +231,7 @@
 </template>
 
 <script setup>
+import ToastMessage from '../components/ToastMessage.vue'
 import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
