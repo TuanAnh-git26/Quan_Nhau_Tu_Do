@@ -17,7 +17,7 @@
               <option v-for="employee in employees" :key="employee.MaNV" :value="String(employee.MaNV)">{{ employee.HoTen }} · #{{ employee.MaNV }}</option>
             </select>
           </label>
-          <label class="text-xs font-semibold text-slate-600">Ca làm
+          <label v-if="can('UC5.6')" class="text-xs font-semibold text-slate-600">Ca làm
             <select v-model="MaCa" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
               <option value="">Tự xác định ca</option>
               <option v-for="shift in shifts" :key="shift.MaCa" :value="String(shift.MaCa)">{{ shift.TenCa }} ({{ shift.GioVao }}–{{ shift.GioRa }})</option>
@@ -65,7 +65,7 @@
               </thead>
               <tbody>
                 <tr v-for="row in orders.data" :key="row.MaOrder" @click="selectOrder(row.MaOrder)" class="cursor-pointer border-b border-slate-100 hover:bg-emerald-50" :class="selectedOrder?.MaOrder === row.MaOrder ? 'bg-emerald-50' : ''">
-                  <td class="py-3 pr-3 font-semibold">#{{ row.MaOrder }}<div class="text-xs font-normal text-slate-400">{{ dateTime(row.ThoiGianTao) }}</div></td>
+                  <td class="py-3 pr-3 font-semibold">#{{ row.MaOrder }}<div v-if="row.YeuCauThanhToanLuc" class="text-xs text-amber-700">Yêu cầu thanh toán · {{ dateTime(row.YeuCauThanhToanLuc) }}</div><div class="text-xs font-normal text-slate-400">{{ dateTime(row.ThoiGianTao) }}</div></td>
                   <td class="py-3 pr-3">{{ row.SoBan }}<div class="text-xs text-slate-400">{{ row.TenKV }}</div></td>
                   <td class="py-3 pr-3">{{ row.NhanVienPhuTrach }}</td>
                   <td class="py-3 pr-3 text-right font-semibold">{{ money(row.TamTinh) }}</td>
@@ -101,7 +101,8 @@
               </div>
             </div>
             <div class="mt-4 flex items-center justify-between"><span class="font-semibold">Tạm tính còn có thể lập</span><span class="text-xl font-bold text-emerald-700">{{ money(selectedOrder.ChiTiet?.reduce((sum, line) => sum + (line.SoLuongConLai * line.DonGia), 0) || 0) }}</span></div>
-            <button type="button" :disabled="busy || !selectedOrder.ChiTiet?.some(line => line.SoLuongConLai > 0) || !MaNV" @click="createInvoice" class="mt-5 w-full rounded-xl bg-emerald-700 px-4 py-3 font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-40">Lập hóa đơn từ order này</button>
+            <p v-if="unfinished" class="mt-2 text-sm text-amber-700">Còn món nháp hoặc chưa hoàn tất. Hãy xử lý tại POS hoặc Bếp và Bar trước khi lập hóa đơn.</p>
+            <button v-if="can('UC5.2')" type="button" :disabled="busy || unfinished || !selectedOrder.ChiTiet?.some(line => line.SoLuongConLai > 0) || !MaNV" @click="createInvoice" class="mt-5 w-full rounded-xl bg-emerald-700 px-4 py-3 font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-40">Lập hóa đơn từ order này</button>
           </template>
         </div>
       </section>
@@ -123,7 +124,7 @@
               <thead class="border-b border-slate-200 text-xs uppercase text-slate-500"><tr><th class="py-3 pr-2">Chọn gộp</th><th class="py-3 pr-2">Hóa đơn</th><th class="py-3 pr-2">Ngày lập</th><th class="py-3 pr-2 text-right">Còn thu</th><th class="py-3">Trạng thái</th></tr></thead>
               <tbody>
                 <tr v-for="row in invoices.data" :key="row.MaHD" class="border-b border-slate-100" :class="selectedInvoice?.MaHD === row.MaHD ? 'bg-emerald-50' : 'hover:bg-slate-50'">
-                  <td class="py-3 pr-2"><input type="checkbox" :value="row.MaHD" v-model="mergeSources" :disabled="row.TrangThai !== 'Dang mo' || selectedInvoice?.MaHD === row.MaHD" /></td>
+                  <td class="py-3 pr-2"><input v-if="can('UC5.5')" type="checkbox" :value="row.MaHD" v-model="mergeSources" :disabled="row.TrangThai !== 'Dang mo' || selectedInvoice?.MaHD === row.MaHD" /></td>
                   <td class="py-3 pr-2"><button type="button" @click="selectInvoice(row.MaHD)" class="font-semibold text-emerald-800 hover:underline">#{{ row.MaHD }}</button><div class="text-xs text-slate-400">{{ row.ThuNgan || '—' }}</div></td>
                   <td class="py-3 pr-2 text-xs">{{ dateTime(row.NgayLap) }}</td>
                   <td class="py-3 pr-2 text-right font-semibold">{{ money(Math.max(0, Number(row.TongTien) - Number(row.GiamGia) - Number(row.SoDaThu || 0))) }}</td>
@@ -137,11 +138,11 @@
             <span>Trang {{ invoices.current_page || 1 }} / {{ invoices.last_page || 1 }} · {{ invoices.total || 0 }} hóa đơn</span>
             <div class="flex gap-2"><button :disabled="(invoices.current_page || 1) <= 1" @click="loadInvoices(invoices.current_page - 1)" class="rounded-lg border px-3 py-1.5 disabled:opacity-40">Trước</button><button :disabled="(invoices.current_page || 1) >= (invoices.last_page || 1)" @click="loadInvoices(invoices.current_page + 1)" class="rounded-lg border px-3 py-1.5 disabled:opacity-40">Sau</button></div>
           </div>
-          <button v-if="selectedInvoice && mergeSources.length" type="button" :disabled="busy" @click="mergeSelectedInvoices" class="mt-4 w-full rounded-lg border border-indigo-300 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-40">Gộp {{ mergeSources.length }} hóa đơn đã chọn vào #{{ selectedInvoice.MaHD }}</button>
+          <button v-if="can('UC5.5') && selectedInvoice && mergeSources.length" type="button" :disabled="busy" @click="mergeSelectedInvoices" class="mt-4 w-full rounded-lg border border-indigo-300 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-40">Gộp {{ mergeSources.length }} hóa đơn đã chọn vào #{{ selectedInvoice.MaHD }}</button>
         </div>
 
         <div class="min-w-0 rounded-2xl bg-white p-4 shadow-sm md:p-5">
-          <div class="flex flex-wrap items-start justify-between gap-3"><div><h2 class="text-lg font-bold">Chi tiết & thanh toán</h2><p class="text-sm text-slate-500">Hóa đơn chưa chốt có thể tiếp tục thu nhiều lần.</p></div><button v-if="selectedInvoice" type="button" @click="printReceipt" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50">In / In lại biên lai</button></div>
+          <div class="flex flex-wrap items-start justify-between gap-3"><div><h2 class="text-lg font-bold">Chi tiết & thanh toán</h2><p class="text-sm text-slate-500">Hóa đơn chưa chốt có thể tiếp tục thu nhiều lần.</p></div><button v-if="can('UC5.2') && selectedInvoice" type="button" @click="printReceipt" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50">In / In lại biên lai</button></div>
           <div v-if="!selectedInvoice" class="py-12 text-center text-sm text-slate-400">Chọn hóa đơn ở danh sách bên trái.</div>
           <template v-else>
             <div id="cashier-receipt" class="mt-4">
@@ -153,27 +154,27 @@
             </div>
 
             <div v-if="selectedInvoice.TrangThai === 'Dang mo'" class="mt-5 space-y-4 border-t border-slate-200 pt-4">
-              <div class="grid gap-3 sm:grid-cols-2">
+              <div v-if="can('UC5.3')" class="grid gap-3 sm:grid-cols-2">
                 <label class="text-xs font-semibold text-slate-600">Khuyến mãi
                   <select v-model="promotionId" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"><option value="">Chọn chương trình</option><option v-for="promotion in promotions" :key="promotion.MaKM" :value="String(promotion.MaKM)">{{ promotion.TenKM }} · {{ promotion.HinhThuc }} {{ promotion.GiaTri }} · Đơn từ {{ money(promotion.DonToiThieu) }}</option></select>
                 </label>
                 <div class="flex items-end"><button type="button" :disabled="busy || !promotionId" @click="applyPromotion" class="w-full rounded-lg border border-emerald-300 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-40">Áp dụng khuyến mãi</button></div>
               </div>
-              <div class="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+              <div v-if="can('UC5.3')" class="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
                 <label class="text-xs font-semibold text-slate-600">Giảm giá thủ công (VNĐ)<input v-model.number="manualDiscount" type="number" min="0" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
                 <input type="text" placeholder="Lý do giảm giá" v-model.trim="reason" maxlength="255"/>
                 <input type="password" autocomplete="off" placeholder="Mật khẩu Giám sát" v-model="approvalPassword"/>
                 <label class="text-xs font-semibold text-slate-600">Giám sát phê duyệt<select v-model="MaNVDuyet" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"><option value="">Chọn người duyệt</option><option v-for="employee in employees" :key="employee.MaNV" :value="String(employee.MaNV)">{{ employee.HoTen }} · #{{ employee.MaNV }}</option></select></label>
                 <div class="flex items-end"><button type="button" :disabled="busy" @click="saveManualDiscount" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Lưu giảm giá</button></div>
               </div>
-              <div class="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+              <div v-if="can('UC5.4')" class="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
                 <label class="text-xs font-semibold text-slate-600">Hình thức thanh toán<select v-model="paymentMethod" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"><option value="Tien mat">Tiền mặt</option><option value="The">Thẻ ngân hàng</option><option value="Chuyen khoan">Chuyển khoản</option><option value="QR">QR</option></select></label>
                 <label class="text-xs font-semibold text-slate-600">Số tiền thu (VNĐ)<input v-model.number="paymentAmount" type="number" min="1" :max="selectedInvoice.ConCoTheTaoGiaoDich" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
                 <div class="flex items-end"><button type="button" :disabled="busy || !paymentAmount || paymentAmount <= 0 || paymentAmount > selectedInvoice.ConCoTheTaoGiaoDich" @click="createPayment" class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Ghi nhận thu</button></div>
               </div>
-              <p class="text-xs text-slate-500">Tiền mặt được ghi nhận khi máy chủ phản hồi. Thẻ/QR cần kết quả xác minh từ cổng thanh toán.</p>
-              <div class="flex flex-wrap gap-2"><button type="button" @click="splitOpen = !splitOpen" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50">{{ splitOpen ? 'Đóng tách hóa đơn' : 'Tách hóa đơn' }}</button></div>
-              <div v-if="splitOpen" class="rounded-xl border border-slate-200 p-3">
+              <p v-if="can('UC5.4')" class="text-xs text-slate-500">Tiền mặt được ghi nhận khi máy chủ phản hồi. Thẻ/QR cần kết quả xác minh từ cổng thanh toán.</p>
+              <div v-if="can('UC5.5')" class="flex flex-wrap gap-2"><button type="button" @click="splitOpen = !splitOpen" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50">{{ splitOpen ? 'Đóng tách hóa đơn' : 'Tách hóa đơn' }}</button></div>
+              <div v-if="can('UC5.5') && splitOpen" class="rounded-xl border border-slate-200 p-3">
                 <p class="mb-2 text-sm font-semibold">Nhập số lượng chuyển sang hóa đơn mới</p>
                 <div v-for="line in selectedInvoice.ChiTiet" :key="line.MaCTHD" class="grid grid-cols-[1fr_100px] items-center gap-3 border-b border-slate-100 py-2 text-sm"><span>{{ line.TenMon }} · hiện có {{ line.SoLuong }}</span><input v-model.number="splitQuantities[line.MaCTHD]" type="number" min="0" :max="line.SoLuong" class="rounded-lg border border-slate-300 px-2 py-1.5" /></div>
                 <button type="button" :disabled="busy || !hasSplitQuantity" @click="splitInvoice" class="mt-3 rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Tạo hóa đơn tách</button>
@@ -184,7 +185,7 @@
               <h3 class="mb-2 font-semibold">Lịch sử giao dịch</h3>
               <div v-for="payment in selectedInvoice.ThanhToan" :key="payment.MaTT" class="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 text-sm">
                 <div><p class="font-semibold">{{ paymentLabel(payment.HinhThuc) }} · {{ money(payment.SoTien) }}</p><p class="text-xs text-slate-500">{{ dateTime(payment.ThoiGian) }} · {{ payment.MaGiaoDichCong || payment.MaYeuCau }}</p></div>
-                <div class="flex items-center gap-2"><span class="rounded-full px-2 py-1 text-xs font-semibold" :class="payment.TrangThaiGD === 'Thanh cong' ? 'bg-emerald-100 text-emerald-800' : payment.TrangThaiGD === 'Cho doi soat' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'">{{ statusText(payment.TrangThaiGD) }}</span><button v-if="payment.TrangThaiGD === 'Cho doi soat'" type="button" :disabled="busy" @click="confirmPayment(payment.MaTT)" class="rounded-lg border border-emerald-300 px-2 py-1 text-xs font-semibold text-emerald-700">Tra cứu tại cổng</button></div>
+                <div class="flex items-center gap-2"><span class="rounded-full px-2 py-1 text-xs font-semibold" :class="payment.TrangThaiGD === 'Thanh cong' ? 'bg-emerald-100 text-emerald-800' : payment.TrangThaiGD === 'Cho doi soat' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'">{{ statusText(payment.TrangThaiGD) }}</span><button v-if="can('UC5.4') && payment.TrangThaiGD === 'Cho doi soat'" type="button" :disabled="busy" @click="confirmPayment(payment.MaTT)" class="rounded-lg border border-emerald-300 px-2 py-1 text-xs font-semibold text-emerald-700">Tra cứu tại cổng</button></div>
               </div>
             </div>
           </template>
@@ -241,11 +242,13 @@ import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
 import '../styles/qntd-modules.css'
 
+import { allowed } from '../services/sections'
+const can = code => props.user.Quyen.includes('*') || props.user.Quyen.includes(code)
 const tabs = [
   { key: 'orders', label: 'Order chờ thanh toán' },
   { key: 'invoices', label: 'Hóa đơn & thanh toán' },
   { key: 'shift', label: 'Đối soát cuối ca' },
-]
+].filter(t => allowed(props.user, t.key))
 const activeTab = useSection('cashier', tabs.map(t => t.key))
 const branches = ref([])
 const employees = ref([])
@@ -283,6 +286,8 @@ const shiftDate = ref(new Date().toLocaleDateString('sv-SE'))
 const shiftSummary = ref(null)
 const cashCounted = ref('')
 
+const unfinished = computed(() => selectedOrder.value?.ConMonNhap ||
+  selectedOrder.value?.ChiTiet?.some(line => line.TrangThaiMon !== 'Hoan tat'))
 const canLoad = computed(() => Boolean(MaCS.value))
 
 function clearMessages() { error.value = ''; notice.value = '' }
@@ -334,7 +339,7 @@ async function loadContext(resuming = false, opening = false, silent = false) {
   const resume = resuming === true
   if (opening) {
     const params = { MaCS: MaCS.value }
-    const saved = api.peek('/cashier/orders', { ...params, page: 1, per_page: PAGE_SIZE })
+    const saved = allowed(props.user, 'orders') && api.peek('/cashier/orders', { ...params, page: 1, per_page: PAGE_SIZE })
     if (saved) orders.value = saved.data
     const staff = api.peek('/employees', params)?.data
     const shiftsData = api.peek('/cashier/shifts', params)?.data
@@ -354,9 +359,9 @@ async function loadContext(resuming = false, opening = false, silent = false) {
     const active = lists[activeTab.value]()
     const [employeeRes, shiftRes] = await Promise.all([
       api.get('/employees', { params: { MaCS: branch } }),
-      api.get('/cashier/shifts', { params: { MaCS: branch } }),
-      active, loadPromotions(),
-      ...Object.keys(lists).filter(tab => tab !== activeTab.value).map(tab => lists[tab]()),
+      can('UC5.6') ? api.get('/cashier/shifts', { params: { MaCS: branch } }) : { data: [] },
+      active, can('UC5.3') && loadPromotions(),
+      ...tabs.map(t => t.key).filter(tab => tab !== activeTab.value).map(tab => lists[tab]()),
     ])
     if (branch !== MaCS.value) return
     employees.value = Array.isArray(employeeRes.data) ? employeeRes.data : (employeeRes.data.data || [])
@@ -388,6 +393,11 @@ async function loadOrders(page = 1, silent = false) {
   try {
     const { data } = await api.get('/cashier/orders', { params: { MaCS: MaCS.value, TuNgay: fromDay.value || undefined, DenNgay: toDay.value || undefined, TrangThai: state.value || undefined, q: orderSearch.value || undefined, page, per_page: PAGE_SIZE } })
     if (request !== requests.orders) return
+    if (silent && Array.isArray(orders.value.data)) {
+      const fresh = data.data?.find(row => row.YeuCauThanhToanLuc &&
+        !orders.value.data?.some(old => old.MaOrder === row.MaOrder && old.YeuCauThanhToanLuc === row.YeuCauThanhToanLuc))
+      if (fresh) notice.value = `Bàn ${fresh.SoBan} yêu cầu thanh toán order #${fresh.MaOrder}.`
+    }
     orders.value = data
   } catch (err) { if (request === requests.orders) error.value = messageFromException(err) }
   finally { if (request === requests.orders) loadingOrders.value = false }
@@ -407,6 +417,12 @@ async function createInvoice() {
   try {
     const { data } = await api.post('/cashier/invoices', { MaOrders: [selectedOrder.value.MaOrder], MaNV: Number(MaNV.value), MaCa: MaCa.value ? Number(MaCa.value) : null })
     selectedInvoice.value = data
+    selectedOrder.value = null
+    paymentAmount.value = Number(data.ConCoTheTaoGiaoDich || 0)
+    manualDiscount.value = discountOf(data)
+    mergeSources.value = []
+    splitOpen.value = false
+    splitQuantities.value = {}
     activeTab.value = 'invoices'
     notice.value = `Đã lập hóa đơn #${data.MaHD}.`
     await Promise.all([loadInvoices(1), loadOrders(1)])

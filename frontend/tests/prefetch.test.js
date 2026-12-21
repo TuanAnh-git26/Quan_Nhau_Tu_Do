@@ -82,3 +82,17 @@ test('operational preview is isolated, never replaces live reads and expires', a
   await api.post('/orders', {})
   assert.equal(api.peek('/orders', params), undefined)
 })
+
+test('shift supervision opens attendance and handover without collecting money or reading salaries', () => {
+  const plan = openingReads({ Quyen: ['UC1.3','UC5.6','UC6.3'], TenVaiTro: 'Giam sat' }, branches)
+  assert.deepEqual(plan.hr.map(r => r.url), ['/hr/attendance'])
+  assert.deepEqual(plan.cashier.map(r => r.url), ['/cashier/shift-reports','/employees','/cashier/shifts'])
+  assert.deepEqual(plan.reservations.map(r => r.url), ['/reservations'])
+})
+
+test('separate service requests, discounts, and payroll permissions', () => {
+  assert.equal(openingReads({ Quyen: ['UC2.2','UC5.1'] }, branches).cashier, undefined)
+  const plan = openingReads({ Quyen: ['UC5.3','UC6.4'] }, branches)
+  assert.deepEqual(plan.cashier.map(r => r.url), ['/cashier/invoices','/employees'])
+  assert.equal(plan.hr[0].url, '/hr/payrolls')
+})

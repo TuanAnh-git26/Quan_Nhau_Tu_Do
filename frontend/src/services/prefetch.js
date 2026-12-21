@@ -1,3 +1,4 @@
+import { allowed } from './sections.js'
 import api, { hasPendingReads, readGeneration } from './api.js'
 import { PAGE_SIZE } from './paging.js'
 
@@ -28,9 +29,9 @@ export function openingReads(user, branches, date = new Date()) {
     add('areas-tables', '/areas', branch)
     add('areas-tables', '/tables', branch)
   }
-  if (can('UC1.1')) {
+  if (can('UC1.1','UC1.3')) {
     add('reservations', '/reservations', branch)
-    add('reservations', '/employees', branch)
+    if (can('UC1.1')) add('reservations', '/employees', branch)
   }
   if (can('UC2.2', 'UC2.3')) {
     for (const url of ['/orders', '/tables', '/menu-items', '/employees', '/orders/supervisors']) {
@@ -51,15 +52,18 @@ export function openingReads(user, branches, date = new Date()) {
   else if (can('UC4.3')) add('inventory', '/inventory/issues', branch)
   else if (can('UC4.4')) add('inventory', '/inventory/stocktakes', branch)
   else if (can('UC4.5')) add('inventory', '/inventory/recipes', branch)
-  if (can('UC5.4')) {
-    add('cashier', '/cashier/orders', { MaCS, ...page })
+  if (allowed(user, 'invoices') || allowed(user, 'shift')) {
+    if (allowed(user, 'orders')) add('cashier', '/cashier/orders', { MaCS, ...page })
+    else if (allowed(user, 'invoices')) add('cashier', '/cashier/invoices', { MaCS, ...page })
+    else add('cashier', '/cashier/shift-reports', { MaCS, ...page })
     add('cashier', '/employees', { MaCS })
     if (can('UC5.6')) add('cashier', '/cashier/shifts', { MaCS })
   }
   if (can('UC6.1', 'UC6.2', 'UC6.3', 'UC6.4')) {
-    if (user.TenVaiTro === 'Ke toan' && can('UC6.4')) {
+    if (!can('UC6.1','UC6.2','UC6.3') && can('UC6.4')) {
       add('hr', '/hr/payrolls', { ...page, MaCS, KyLuong: period.from })
-    } else if (user.TenVaiTro !== 'Ke toan') add('hr', '/hr/employees', { ...page, MaCS })
+    } else if (can('UC6.1')) add('hr', '/hr/employees', { ...page, MaCS })
+    else add('hr', can('UC6.2') ? '/hr/shifts' : '/hr/attendance', { ...page, MaCS })
     if (can('UC6.1', 'UC6.2', 'UC6.4')) add('hr', '/hr/dashboard', { MaCS })
   }
   const finance = [

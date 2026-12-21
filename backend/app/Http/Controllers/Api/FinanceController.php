@@ -264,11 +264,25 @@ class FinanceController extends Controller
             ->selectRaw('DATE(ThoiGian) as Ngay, SUM(SoTien) as Tong')
             ->groupByRaw('DATE(ThoiGian)')->orderBy('Ngay')->get();
         $totalCollected = (float) $daily->sum('Tong');
+        // Current physical stock is a snapshot, separate from movements in the selected period.
+        $lots = DB::table('CT_PHIEU_NHAP as ct')->join('PHIEU_NHAP_KHO as pn','pn.MaPN','=','ct.MaPN')
+            ->where('pn.MaCS', $branch)->where('pn.TrangThai','Da xac nhan');
+        $stock = (clone $lots)->sum(DB::raw('ct.SoLuongCon * ct.DonGia'));
+        $incoming = (clone $lots)->whereDate('pn.NgayNhap','>=',$d['from'])->whereDate('pn.NgayNhap','<=',$d['to'])
+            ->sum(DB::raw('ct.SoLuongNhap * ct.DonGia'));
+        $outgoing = (clone $lots)->join('CT_PHIEU_XUAT as x','x.MaCTPN','=','ct.MaCTPN')
+            ->join('PHIEU_XUAT_KHO as px','px.MaPX','=','x.MaPX')
+            ->where('px.MaCS',$branch)->where('px.TrangThai','Da xuat')
+            ->whereDate('px.NgayXuat','>=',$d['from'])->whereDate('px.NgayXuat','<=',$d['to'])
+            ->sum(DB::raw('x.SoLuongXuat * ct.DonGia'));
         $vouchers = DB::table('PHIEU_THU_CHI')->where('MaCS', $branch)->where('TrangThai', 'Da duyet')
             ->whereDate('NgayLap', '>=', $d['from'])->whereDate('NgayLap', '<=', $d['to']);
         $otherIncome = (float)(clone $vouchers)->where('Loai', 'Thu')->sum('SoTien');
         $otherExpense = (float)(clone $vouchers)->where('Loai', 'Chi')->sum('SoTien');
         return response()->json([
+            'GiaTriTonHienTai' => (float) $stock,
+            'GiaTriNhap' => (float) $incoming,
+            'GiaTriXuat' => (float) $outgoing,
             'DoanhThuThanhToan' => $totalCollected,
             'TheoNgay' => $daily,
             'ThuKhac' => $otherIncome,

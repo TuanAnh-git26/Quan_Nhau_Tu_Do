@@ -80,13 +80,13 @@ Route::put('/tables/{id}', [DiningController::class, 'updateTable'])->middleware
 Route::delete('/tables/{id}', [DiningController::class, 'destroyTable'])->middleware('uc:UC1.2');
 Route::get('/available-tables', [DiningController::class, 'availableTables'])->middleware('uc:UC1.1,UC1.2,UC1.3,UC2.2');
 
-Route::get('/employees', [DiningController::class, 'employees'])->middleware('uc:UC4.2,UC4.3,UC4.4,UC4.7,UC1.1,UC2.2,UC2.3,UC2.4,UC2.5,UC5.1,UC5.4,UC6.1,UC6.3,UC7.1,UC7.3,UC7.6,UC8.3');
+Route::get('/employees', [DiningController::class, 'employees'])->middleware('uc:UC4.2,UC4.3,UC4.4,UC4.7,UC1.1,UC2.2,UC2.3,UC2.4,UC2.5,UC5.1,UC5.2,UC5.3,UC5.4,UC5.5,UC5.6,UC6.1,UC6.3,UC7.1,UC7.3,UC7.6,UC8.3');
 Route::post('/employees/quick', [DiningController::class, 'quickStoreEmployee'])->middleware('uc:UC6.1');
 Route::get('/customers', [DiningController::class, 'customers'])->middleware('uc:UC1.1');
 
 
 // Đặt bàn.
-Route::get('/reservations', [DiningController::class, 'reservations'])->middleware('uc:UC1.1');
+Route::get('/reservations', [DiningController::class, 'reservations'])->middleware('uc:UC1.1,UC1.3');
 Route::post('/reservations', [DiningController::class, 'storeReservation'])->middleware('uc:UC1.1');
 Route::put('/reservations/{id}', [DiningController::class, 'updateReservation'])->middleware('uc:UC1.1');
 Route::put('/reservations/{id}/status', [DiningController::class, 'updateReservationStatus'])->middleware('uc:UC1.1,UC1.3');
@@ -105,6 +105,7 @@ Route::get('/orders/{id}', [OrderController::class, 'show'])->middleware('uc:UC2
 Route::post('/orders/{id}/items', [OrderController::class, 'addItem'])->middleware('uc:UC2.2');
 Route::put('/orders/{id}/items/{detailId}', [OrderController::class, 'updateItem'])->middleware('uc:UC2.3');
 Route::delete('/orders/{id}/items/{detailId}', [OrderController::class, 'removeItem'])->middleware('uc:UC2.3');
+Route::post('/orders/{id}/request-payment', [OrderController::class, 'requestPayment'])->middleware('uc:UC5.1');
 Route::post('/orders/{id}/send', [OrderController::class, 'send'])->middleware('uc:UC2.2,UC2.4');
 Route::post('/orders/{id}/cancel', [OrderController::class, 'cancel'])->middleware('uc:UC2.3');
 
@@ -178,7 +179,11 @@ Route::post(
     [InventoryController::class, 'sendPurchaseOrder']
 )->middleware('uc:UC4.7')->middleware('business:Mua hang');
 
-Route::get('/inventory/receipts', [InventoryController::class, 'receipts'])->middleware('uc:UC4.2');
+Route::get('/inventory/receipts', [InventoryController::class, 'receipts'])->middleware('uc:UC4.2,UC4.7');
+Route::post('/inventory/receipts/{id}/review', [InventoryController::class, 'reviewExcess'])
+    ->middleware('uc:UC4.7')->middleware('business:Mua hang');
+Route::patch('/inventory/purchase-orders/{id}/delivery', [InventoryController::class, 'nextDelivery'])
+    ->middleware('uc:UC4.7')->middleware('business:Mua hang');
 Route::post('/inventory/receipts', [InventoryController::class, 'storeReceipt'])->middleware('uc:UC4.2');
 
 Route::post(
@@ -224,9 +229,9 @@ Route::get('/cashier/orders/{id}', [CashierController::class, 'showOrder'])->mid
 
 Route::get('/cashier/promotions', [CashierController::class, 'promotions'])->middleware('uc:UC5.3');
 
-Route::get('/cashier/invoices', [CashierController::class, 'invoices'])->middleware('uc:UC5.1,UC5.2,UC5.4');
+Route::get('/cashier/invoices', [CashierController::class, 'invoices'])->middleware('uc:UC5.1,UC5.2,UC5.3,UC5.4,UC5.5');
 Route::post('/cashier/invoices', [CashierController::class, 'createInvoice'])->middleware('uc:UC5.2');
-Route::get('/cashier/invoices/{id}', [CashierController::class, 'showInvoice'])->middleware('uc:UC5.1,UC5.2,UC5.4');
+Route::get('/cashier/invoices/{id}', [CashierController::class, 'showInvoice'])->middleware('uc:UC5.1,UC5.2,UC5.3,UC5.4,UC5.5');
 
 Route::post(
     '/cashier/invoices/{id}/promotions',
@@ -320,7 +325,7 @@ Route::prefix('hr')->group(function () {
     )->middleware('uc:UC6.1');
 
     // Ca làm.
-    Route::get('/shifts', [HumanResourcesController::class, 'shifts'])->middleware('uc:UC6.2');
+    Route::get('/shifts', [HumanResourcesController::class, 'shifts'])->middleware('uc:UC6.2,UC6.3');
     Route::post('/shifts', [HumanResourcesController::class, 'storeShift'])->middleware('uc:UC6.2');
     Route::put('/shifts/{id}', [HumanResourcesController::class, 'updateShift'])->middleware('uc:UC6.2');
 

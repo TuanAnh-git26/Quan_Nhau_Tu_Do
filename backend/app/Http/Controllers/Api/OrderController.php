@@ -154,6 +154,26 @@ class OrderController extends Controller
         return response()->json($result, $result['DaTonTai'] ? 200 : 201);
     }
 
+    public function requestPayment(Request $request, int $id)
+    {
+        return DB::transaction(function () use ($request, $id) {
+            $order = DB::table('PHIEU_ORDER')->where('MaOrder', $id)->lockForUpdate()->first();
+            abort_unless($order, 404);
+            abort_unless($order->TrangThai === 'Da gui', 422, 'Chỉ yêu cầu thanh toán order đã gửi và chưa lập hóa đơn.');
+            $lines = DB::table('CHI_TIET_ORDER')->where('MaOrder', $id)
+                ->where('TrangThaiMon', '<>', 'Da huy')->lockForUpdate()->get();
+            abort_if($lines->isEmpty() || $lines->contains(fn ($line) => $line->ChuaGui || $line->TrangThaiMon !== 'Hoan tat'),
+                422, 'Hãy hoàn tất món và xử lý món nháp trước khi yêu cầu thanh toán.');
+            if (!$order->YeuCauThanhToanLuc) {
+                DB::table('PHIEU_ORDER')->where('MaOrder', $id)->update([
+                    'YeuCauThanhToanLuc' => now(), 'NguoiYeuCau' => $request->user()->MaNV,
+                ]);
+                $this->writeLog('Yeu cau thanh toan', 'PHIEU_ORDER', "Yêu cầu thanh toán order #$id.");
+            }
+            return response()->json(['message' => 'Đã gửi yêu cầu thanh toán đến thu ngân.']);
+        }, 3);
+    }
+
     public function show(int $id)
     {
         $order = DB::table('PHIEU_ORDER as po')
@@ -162,7 +182,7 @@ class OrderController extends Controller
             ->join('NHAN_VIEN as nv', 'nv.MaNV', '=', 'po.MaNV')
             ->where('po.MaOrder', $id)
             ->first([
-                'po.MaOrder', 'po.MaBan', 'po.MaNV', 'po.ThoiGianTao', 'po.TrangThai',
+                'po.MaOrder', 'po.MaBan', 'po.MaNV', 'po.ThoiGianTao', 'po.TrangThai', 'po.YeuCauThanhToanLuc',
                 'b.SoBan', 'kv.TenKV', 'kv.MaCS', 'nv.HoTen as NhanVienPhuTrach'
             ]);
 
@@ -239,6 +259,7 @@ class OrderController extends Controller
                 'MaYeuCau' => $data['MaYeuCau'] ?? null,
             ];
 
+            DB::table('PHIEU_ORDER')->where('MaOrder', $id)->update(['YeuCauThanhToanLuc' => null, 'NguoiYeuCau' => null]);
             return DB::table('CHI_TIET_ORDER')->insertGetId($payload, 'MaCTOrder');
         });
 
@@ -275,6 +296,9 @@ class OrderController extends Controller
                 $order, $line, $data['MaNVDuyet'] ?? null, $data['MatKhauNVDuyet'] ?? null
             );
             $this->assertLineNotInInvoice($detailId);
+            if ($order->YeuCauThanhToanLuc) {
+                DB::table('PHIEU_ORDER')->where('MaOrder', $id)->update(['YeuCauThanhToanLuc' => null, 'NguoiYeuCau' => null]);
+            }
 
             $updates = [
                 'PhienBan' => $line->PhienBan + 1,
@@ -326,6 +350,9 @@ class OrderController extends Controller
                 $order, $line, $data['MaNVDuyet'] ?? null, $data['MatKhauNVDuyet'] ?? null
             );
             $this->assertLineNotInInvoice($detailId);
+            if ($order->YeuCauThanhToanLuc) {
+                DB::table('PHIEU_ORDER')->where('MaOrder', $id)->update(['YeuCauThanhToanLuc' => null, 'NguoiYeuCau' => null]);
+            }
 
             DB::table('CHI_TIET_ORDER')
                 ->where('MaCTOrder', $detailId)->update([

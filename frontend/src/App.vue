@@ -80,10 +80,17 @@ const has = uc =>
   (user.value?.Quyen || []).includes('*') ||
   (user.value?.Quyen || []).includes(uc)
 
+import { allowed } from './services/sections'
 const navigation = computed(() =>
   allNavigation.filter(item => {
     if (item.id === 'system')
       return ['UC8.2', 'UC8.3', 'UC8.4', 'UC8.5'].some(has)
+
+    if (item.id === 'reservations')
+      return has('UC1.1') || has('UC1.3')
+
+    if (item.id === 'cashier')
+      return allowed(user.value, 'invoices') || allowed(user.value, 'shift')
 
     if (item.id === 'orders')
       return ['UC2.2', 'UC2.3'].some(has)
@@ -536,7 +543,7 @@ onUnmounted(() => {
             v-else-if="currentPage === 'areas-tables'"
           />
 
-          <ReservationsView
+          <ReservationsView :user="user"
             v-else-if="currentPage === 'reservations'"
           />
 

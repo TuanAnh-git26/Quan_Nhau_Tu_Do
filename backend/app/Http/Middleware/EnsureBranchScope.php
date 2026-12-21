@@ -102,7 +102,7 @@ class EnsureBranchScope
         } elseif (preg_match('~^api/reservations/(\d+)(?:/|$)~', $path, $m)) {
             $id = (int) $m[1];
             $resource = 'reservation';
-        } elseif (preg_match('~^api/orders/(\d+)(?:/|$)~', $path, $m)) {
+        } elseif (preg_match('~^api/(?:cashier/)?orders/(\d+)(?:/|$)~', $path, $m)) {
             $id = (int) $m[1];
             $resource = 'order';
         } elseif (preg_match('~^api/bep-bar/items/(\d+)(?:/|$)~', $path, $m)) {

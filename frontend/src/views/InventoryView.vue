@@ -10,8 +10,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import api from '../services/api'
 
 const can = (...codes) => props.user.Quyen.includes('*') || codes.some(c => props.user.Quyen.includes(c))
-const buying = props.user.TenVaiTro === 'Mua hang'
-const director = props.user.TenVaiTro === 'Ban giam doc'
+const buying = props.user.TenVaiTro === 'Mua hang' && can('UC4.7')
+const director = props.user.TenVaiTro === 'Ban giam doc' && can('UC4.7')
 const tabs = [
   { id: 'overview', label: 'Tổng quan kho' },
   { id: 'ingredients', label: 'Nguyên liệu' },
@@ -21,7 +21,7 @@ const tabs = [
   { id: 'issues', label: 'Xuất kho FIFO' },
   { id: 'stocktakes', label: 'Kiểm kê' },
   { id: 'recipes', label: 'Định mức món' }
-].filter((_, i) => can(...[['UC4.1'],['UC4.1'],['UC4.6'],['UC4.7','UC4.2'],['UC4.2'],['UC4.3'],['UC4.4'],['UC4.5']][i]))
+].filter((tab, i) => (tab.id === 'receipts' && buying) || can(...[['UC4.1'],['UC4.1'],['UC4.6'],['UC4.7','UC4.2'],['UC4.2'],['UC4.3'],['UC4.4'],['UC4.5']][i]))
 
 const activeTab = useSection('inventory', tabs.map(t => t.id))
 const branches = ref([])
@@ -222,7 +222,7 @@ async function loadAll(opening = false) {
     ['ingredients', ingredients, '/ingredients', can('UC4.1','UC4.2','UC4.3','UC4.5','UC4.7'), params],
     ['suppliers', suppliers, '/suppliers', can('UC4.2','UC4.6','UC4.7')],
     ['purchase-orders', purchaseOrders, '/inventory/purchase-orders', can('UC4.2','UC4.7'), params],
-    ['receipts', receipts, '/inventory/receipts', can('UC4.2'), params],
+    ['receipts', receipts, '/inventory/receipts', buying || can('UC4.2'), params],
     ['issues', issues, '/inventory/issues', can('UC4.3'), params],
     ['stocktakes', stocktakes, '/inventory/stocktakes', can('UC4.4'), params],
     ['recipes', recipes, '/inventory/recipes', can('UC4.5'), params],
@@ -406,11 +406,32 @@ async function rejectPO(item) {
     await loadAll()
   } catch (err) { handleError(err, 'Không thể từ chối PO.') }
 }
+async function scheduleDelivery(item) {
+  const date = window.prompt('Ngày giao tiếp (YYYY-MM-DD)', item.NgayGiaoTiep || '')
+  if (!date) return
+  try {
+    await api.patch(`/inventory/purchase-orders/${item.MaPO}/delivery`, { NgayGiaoTiep: date })
+    setMessage('Đã cập nhật ngày giao tiếp.')
+    await loadAll()
+  } catch (e) { handleError(e, 'Không thể hẹn ngày giao.') }
+}
+async function reviewLine(item, line, accept) {
+  const reason = window.prompt(`${accept ? 'Duyệt' : 'Từ chối'} phần vượt ${line.ChenhLechPO} ${line.DonViTinh} · ${line.TenNL}. Nhập lý do`)
+  if (!reason?.trim()) return
+  try {
+    const { data } = await api.post(`/inventory/receipts/${item.MaPN}/review`, {
+      MaCTPN: line.MaCTPN, Duyet: accept, LyDo: reason.trim()
+    })
+    setMessage(data.message)
+    await loadAll()
+  } catch (e) { handleError(e, 'Không thể xử lý phần vượt PO.') }
+}
+
 async function sendPO(item) {
-  if (!confirm(`Ghi nhận đã gửi PO #${item.MaPO} cho nhà cung cấp?`)) return
+  if (!confirm(`Gửi email PO #${item.MaPO} cho nhà cung cấp?`)) return
   try {
     await api.post(`/inventory/purchase-orders/${item.MaPO}/send`)
-    setMessage('Đã ghi nhận PO được gửi cho nhà cung cấp.')
+    setMessage('Đã gửi email PO cho nhà cung cấp.')
     await loadAll()
   } catch (err) { handleError(err, 'Không thể cập nhật PO.') }
 }
@@ -458,7 +479,7 @@ function removeReceiptLine(index) { if (receiptForm.value.items.length > 1) rece
 async function saveReceipt() {
   saving.value = true
   try {
-    await api.post('/inventory/receipts', {
+    const { data } = await api.post('/inventory/receipts', {
       ...receiptForm.value,
       MaPO: receiptForm.value.MaPO ? Number(receiptForm.value.MaPO) : null,
       MaNCC: Number(receiptForm.value.MaNCC),
@@ -467,11 +488,11 @@ async function saveReceipt() {
       items: receiptForm.value.items.map(item => ({
         MaNL: Number(item.MaNL), SoLuongNhap: Number(item.SoLuongNhap),
         DonGia: Number(item.DonGia), HanSuDung: item.HanSuDung || null,
-        DatChatLuong: Boolean(item.DatChatLuong)
+        DatChatLuong: Boolean(item.DatChatLuong), LyDoLoai: item.DatChatLuong ? null : item.LyDoLoai
       }))
     })
     modal.value = ''
-    setMessage('Đã lập phiếu nhập nháp. Hãy xác nhận phiếu trong danh sách để cộng tồn kho.')
+    setMessage(data.message)
     await loadAll()
   } catch (err) { handleError(err, 'Không thể lập phiếu nhập kho.') }
   finally { saving.value = false }
@@ -740,13 +761,14 @@ useResume(async () => {
           <tr v-else-if="!purchaseOrders.length"><td colspan="7" class="empty-state">Chưa có đơn đặt hàng.</td></tr>
           <tr v-for="item in visibleRows" :key="item.MaPO">
             <td class="code-cell">#PO-{{ item.MaPO }}</td><td>{{ dateTime(item.NgayLap) }}</td><td><strong>{{ item.TenNCC }}</strong></td><td>{{ item.TenCS }}</td><td class="price-cell">{{ money(item.TongTien) }}</td>
-            <td><span :class="statusClass(item.TrangThai)">{{ poStatus(item.TrangThai) }}</span><small v-if="item.LyDoTuChoi" class="inventory-rejection">{{ item.LyDoTuChoi }}</small></td>
+            <td><span :class="statusClass(item.TrangThai)">{{ poStatus(item.TrangThai) }}</span><small v-if="item.NgayGiaoTiep && item.TrangThai === 'Da nhan mot phan'" class="block">Giao tiếp {{ item.NgayGiaoTiep }}</small><small v-if="item.LyDoTuChoi" class="inventory-rejection">{{ item.LyDoTuChoi }}</small></td>
             <td><div class="actions inventory-actions">
               <button v-if="buying && ['Nhap','Tu choi'].includes(item.TrangThai)" class="text-btn" @click="openEditPO(item)">Sửa</button><button v-if="buying && ['Nhap','Tu choi'].includes(item.TrangThai)" class="text-btn" @click="submitPO(item)">Trình duyệt</button>
               <button v-if="director && item.TrangThai === 'Cho duyet'" class="text-btn" @click="approvePO(item)">Duyệt</button>
               <button v-if="director && item.TrangThai === 'Cho duyet'" class="text-btn danger-text" @click="rejectPO(item)">Từ chối</button>
-              <button v-if="buying && item.TrangThai === 'Da duyet'" class="text-btn" @click="sendPO(item)">Đã gửi NCC</button>
-              <button v-if="can('UC4.2') && ['Da gui','Da nhan mot phan'].includes(item.TrangThai)" class="text-btn" @click="openReceiptFromPO(item)">Nhập hàng</button>
+              <button v-if="buying && item.TrangThai === 'Da nhan mot phan'" class="text-btn" @click="scheduleDelivery(item)">Hẹn giao</button>
+              <button v-if="buying && item.TrangThai === 'Da duyet'" class="text-btn" @click="sendPO(item)">Gửi email PO</button>
+              <button v-if="can('UC4.2') && ['Da duyet','Da gui','Da nhan mot phan'].includes(item.TrangThai)" class="text-btn" @click="openReceiptFromPO(item)">Nhập hàng</button>
             </div></td>
           </tr>
         </tbody>
@@ -757,7 +779,7 @@ useResume(async () => {
 
   <template v-else-if="activeTab === 'receipts'">
     <section class="panel table-panel">
-      <div class="panel-heading"><div><h2>Phiếu nhập kho</h2><p class="panel-subtitle">Mỗi phiếu nhập đã xác nhận tạo các lô tồn kho</p></div><button class="primary-btn" @click="openReceipt">+ Lập phiếu nhập</button></div>
+      <div class="panel-heading"><div><h2>Phiếu nhập kho</h2><p class="panel-subtitle">Mỗi phiếu nhập đã xác nhận tạo các lô tồn kho</p></div><button v-if="can('UC4.2')" class="primary-btn" @click="openReceipt">+ Lập phiếu nhập</button></div>
       <div class="table-wrap"><table>
         <thead><tr><th>Mã phiếu</th><th>Ngày nhập</th><th>Nhà cung cấp</th><th>PO</th><th>Người nhập</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
         <tbody>
@@ -766,7 +788,23 @@ useResume(async () => {
           <tr v-for="item in visibleRows" :key="item.MaPN">
             <td class="code-cell">#PN-{{ item.MaPN }}</td><td>{{ dateTime(item.NgayNhap) }}</td><td><strong>{{ item.TenNCC }}</strong></td><td>{{ item.MaPO ? `#PO-${item.MaPO}` : 'Không có PO' }}</td><td>{{ item.NguoiNhap }}</td>
             <td><span :class="statusClass(item.TrangThai)">{{ docStatus(item.TrangThai) }}</span></td>
-            <td><div class="actions"><button v-if="item.TrangThai === 'Nhap nhap'" class="text-btn danger-text" @click="confirmReceipt(item)">Xác nhận</button><button v-if="item.TrangThai === 'Nhap nhap'" class="text-btn danger-text" @click="cancelReceipt(item)">Hủy</button></div></td>
+            <td>
+              <details v-if="item.HangLoai?.length || item.items?.some(line => Number(line.ChenhLechPO))"
+                :open="item.TrangThai === 'Nhap nhap' && item.items.some(line => line.XuLyVuot === 'Cho duyet')" class="max-h-36 overflow-auto">
+                <summary class="cursor-pointer text-xs font-semibold">Sai lệch và hàng loại</summary>
+              <div v-for="line in item.items" :key="line.MaCTPN" class="text-xs">
+                <span v-if="item.TrangThai === 'Nhap nhap' && line.XuLyVuot === 'Da duyet'">Sẽ nhập {{ Number((Number(line.SoLuongNhap) + Number(line.ChenhLechPO)).toFixed(3)) }} {{ line.DonViTinh }} · </span>
+                {{ line.TenNL }} · {{ Number(line.SoLuongNhap) }} {{ line.DonViTinh }}
+                <span v-if="line.XuLyVuot"> · Vượt {{ Number(line.ChenhLechPO) }} ({{ poStatus(line.XuLyVuot) }}) {{ line.LyDoXuLy }}</span>
+                <span v-else-if="Number(line.ChenhLechPO) < 0"> · Thiếu {{ -line.ChenhLechPO }}</span>
+                <div v-if="buying && item.TrangThai === 'Nhap nhap' && line.XuLyVuot === 'Cho duyet'" class="actions">
+                  <button class="text-btn" @click="reviewLine(item, line, true)">Duyệt vượt</button>
+                  <button class="text-btn danger-text" @click="reviewLine(item, line, false)">Từ chối vượt</button>
+                </div>
+              </div>
+              <div v-for="line in item.HangLoai" :key="line.MaNL" class="text-xs text-amber-800">Loại {{ line.TenNL || '#' + line.MaNL }} × {{ line.SoLuongNhap }} · {{ line.LyDoLoai }}</div>
+              </details>
+              <div v-if="can('UC4.2')" class="actions"><button v-if="item.TrangThai === 'Nhap nhap'" :disabled="item.items.some(line => line.XuLyVuot === 'Cho duyet')" class="text-btn danger-text" @click="confirmReceipt(item)">Xác nhận</button><button v-if="item.TrangThai === 'Nhap nhap'" class="text-btn danger-text" @click="cancelReceipt(item)">Hủy</button></div></td>
           </tr>
         </tbody>
       </table></div>
@@ -870,8 +908,8 @@ useResume(async () => {
 
     <form v-else-if="modal === 'receipt'" class="modal-card inventory-modal wide-modal" @submit.prevent="saveReceipt">
       <div class="modal-heading"><div><p class="eyebrow">NHẬP KHO</p><h2>Lập phiếu nhập kho</h2></div><button type="button" class="close-btn" @click="modal = ''" aria-label="Đóng">×</button></div>
-      <label>Nhận hàng từ PO<select v-model="receiptForm.MaPO" @change="onReceiptPOChange"><option value="">Không có PO – nhập theo chứng từ</option><option v-for="item in purchaseOrders.filter(x => ['Da gui','Da nhan mot phan'].includes(x.TrangThai))" :key="item.MaPO" :value="String(item.MaPO)">#PO-{{ item.MaPO }} · {{ item.TenNCC }}</option></select></label>
-      <div class="form-grid"><label>Nhà cung cấp <span>*</span><select v-model="receiptForm.MaNCC" required><option value="">Chọn nhà cung cấp</option><option v-for="item in suppliers.filter(x => x.TrangThai === 'Dang hop tac')" :key="item.MaNCC" :value="String(item.MaNCC)">{{ item.TenNCC }}</option></select></label><label>Người nhập <span>*</span><select v-model="receiptForm.MaNV" required><option value="">Chọn nhân viên</option><option v-for="item in activeEmployees" :key="item.MaNV" :value="String(item.MaNV)">{{ item.HoTen }}</option></select></label></div>
+      <label>Nhận hàng từ PO<select v-model="receiptForm.MaPO" @change="onReceiptPOChange"><option value="">Không có PO – nhập theo chứng từ</option><option v-for="item in purchaseOrders.filter(x => ['Da duyet','Da gui','Da nhan mot phan'].includes(x.TrangThai))" :key="item.MaPO" :value="String(item.MaPO)">#PO-{{ item.MaPO }} · {{ item.TenNCC }}</option></select></label>
+      <div class="form-grid"><label>Nhà cung cấp <span>*</span><select v-model="receiptForm.MaNCC" required><option value="">Chọn nhà cung cấp</option><option v-for="item in suppliers.filter(x => x.TrangThai === 'Dang hop tac')" :key="item.MaNCC" :value="String(item.MaNCC)">{{ item.TenNCC }}</option></select></label><label>Người nhập <span>*</span><select v-model="receiptForm.MaNV" :disabled="props.user.TenVaiTro !== 'Quan tri he thong'" required><option value="">Chọn nhân viên</option><option v-for="item in activeEmployees" :key="item.MaNV" :value="String(item.MaNV)">{{ item.HoTen }}</option></select></label></div>
       <label v-if="!receiptForm.MaPO">Lý do nhập không PO<input v-model.trim="receiptForm.LyDoKhongPO" required maxlength="255" /></label>
       <label>Chứng từ giao hàng<input v-model.trim="receiptForm.ChungTuNguon" maxlength="255" placeholder="Số hóa đơn / phiếu giao hàng (bắt buộc nếu không có PO)" /></label>
       <div class="inventory-line-heading"><strong>Hàng thực nhận</strong><button type="button" class="text-btn" @click="addReceiptLine">+ Thêm dòng</button></div>
@@ -881,6 +919,7 @@ useResume(async () => {
         <label>Đơn giá<input v-model.number="line.DonGia" type="number" min="0" step="100" required /></label>
         <label>Hạn sử dụng<input v-model="line.HanSuDung" type="date" /></label>
         <label class="quality-check"><input v-model="line.DatChatLuong" type="checkbox" /> Đạt chất lượng</label>
+        <label v-if="!line.DatChatLuong">Lý do loại<input v-model.trim="line.LyDoLoai" required maxlength="255" /></label>
         <button type="button" class="line-remove" @click="removeReceiptLine(index)" aria-label="Xóa dòng">×</button>
       </div>
       <div class="modal-actions"><button type="button" class="secondary-btn" @click="modal = ''">Hủy</button><button class="primary-btn" type="submit" :disabled="saving || !activeEmployees.length">{{ saving ? 'Đang lưu…' : 'Lập phiếu nhập nháp' }}</button></div>

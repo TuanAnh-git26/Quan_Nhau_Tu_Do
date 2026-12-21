@@ -15,7 +15,7 @@ class RolePermissionSeeder extends Seeder
     {
         $roles = [
             'Quan tri he thong' => [],
-            'Giam sat' => ['UC1.2', 'UC1.3', 'UC2.1', 'UC2.3', 'UC2.5', 'UC5.3', 'UC5.6', 'UC6.3'],
+            'Giam sat' => ['UC1.2', 'UC1.3', 'UC2.1', 'UC2.3', 'UC2.4', 'UC2.5', 'UC5.3', 'UC5.6', 'UC6.3'],
             'Phuc vu' => ['UC1.1', 'UC1.3', 'UC2.2', 'UC2.3', 'UC2.4', 'UC2.5', 'UC5.1'],
             'Thu ngan' => ['UC5.1', 'UC5.2', 'UC5.3', 'UC5.4', 'UC5.5', 'UC5.6'],
             'Bep' => ['UC2.4', 'UC3.1', 'UC3.2', 'UC3.3', 'UC4.5'],

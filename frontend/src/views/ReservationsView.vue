@@ -10,6 +10,8 @@ const branches = ref([])
 const employees = ref([])
 const reservations = ref([])
 const availableTables = ref([])
+const props = defineProps({ user: { type: Object, required: true } })
+const manageBookings = props.user.Quyen.some(uc => ['*', 'UC1.1'].includes(uc))
 const selectedBranch = ref('')
 const search = ref('')
 const statusFilter = ref('')
@@ -103,7 +105,7 @@ async function loadBranchData(opening = false) {
   const fetchList = opening === true ? api.openList : api.get
   if (!selectedBranch.value) return
   const [emp, list] = await Promise.all([
-    fetchList('/employees', { params: { MaCS: selectedBranch.value } }),
+    manageBookings ? fetchList('/employees', { params: { MaCS: selectedBranch.value } }) : { data: [] },
     fetchList('/reservations', { params: { MaCS: selectedBranch.value } })
   ])
   if (branch !== selectedBranch.value) return
@@ -242,7 +244,7 @@ useResume(async () => {
   <div class="ui-view ui-view--reservations">
   <div class="module-header page-heading">
     <PageIntro page="reservations" />
-    <div class="page-heading-actions"><button class="primary-btn" @click="openCreate">+ Tạo phiếu đặt bàn</button></div>
+    <div v-if="manageBookings" class="page-heading-actions"><button class="primary-btn" @click="openCreate">+ Tạo phiếu đặt bàn</button></div>
   </div>
 
   <ToastMessage v-if="error" :key="'error:' + error" kind="error">{{ error }}</ToastMessage>
@@ -276,7 +278,7 @@ useResume(async () => {
             <td>{{ item.SoNguoi }} người</td><td>{{ item.DanhSachBanText || '—' }}<small class="sub-cell">{{ item.DanhSachKhuVucText || '' }}</small></td>
             <td>{{ item.NhanVienPhuTrach || 'Chưa phân công' }}</td>
             <td><span class="tag" :class="statusClass(item.TrangThai)">{{ statusLabel(item.TrangThai) }}</span></td>
-            <td><div class="actions"><button v-if="['Cho xac nhan','Da xac nhan'].includes(item.TrangThai)" class="text-btn danger-text" @click="openEdit(item)">Sửa</button><button v-if="item.TrangThai === 'Cho xac nhan'" class="text-btn" @click="changeStatus(item, 'Da xac nhan')">Xác nhận</button><button v-if="item.TrangThai === 'Da xac nhan'" class="text-btn" @click="changeStatus(item, 'Khach da den')">Khách đến</button><button v-if="item.TrangThai === 'Khach da den'" class="text-btn" @click="changeStatus(item, 'Hoan tat')">Hoàn tất</button><button v-if="['Cho xac nhan','Da xac nhan'].includes(item.TrangThai)" class="text-btn danger-text" @click="cancelReservation(item)">Hủy</button></div></td>
+            <td><div class="actions"><button v-if="manageBookings && ['Cho xac nhan','Da xac nhan'].includes(item.TrangThai)" class="text-btn danger-text" @click="openEdit(item)">Sửa</button><button v-if="item.TrangThai === 'Cho xac nhan'" class="text-btn" @click="changeStatus(item, 'Da xac nhan')">Xác nhận</button><button v-if="item.TrangThai === 'Da xac nhan'" class="text-btn" @click="changeStatus(item, 'Khach da den')">Khách đến</button><button v-if="item.TrangThai === 'Khach da den'" class="text-btn" @click="changeStatus(item, 'Hoan tat')">Hoàn tất</button><button v-if="manageBookings && ['Cho xac nhan','Da xac nhan'].includes(item.TrangThai)" class="text-btn danger-text" @click="cancelReservation(item)">Hủy</button></div></td>
           </tr>
         </tbody>
       </table>

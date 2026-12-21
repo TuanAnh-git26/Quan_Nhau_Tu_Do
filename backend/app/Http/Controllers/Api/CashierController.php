@@ -58,12 +58,13 @@ class CashierController extends Controller
             ->where('kv.MaCS', $data['MaCS'])
             ->whereIn('po.TrangThai', self::ORDER_READY_STATUSES)
             ->select(
-                'po.MaOrder', 'po.MaBan', 'po.MaNV', 'po.ThoiGianTao', 'po.TrangThai',
+                'po.MaOrder', 'po.MaBan', 'po.MaNV', 'po.ThoiGianTao', 'po.TrangThai', 'po.YeuCauThanhToanLuc',
                 'b.SoBan', 'kv.TenKV', 'nv.HoTen as NhanVienPhuTrach',
                 DB::raw("COALESCE(SUM(CASE WHEN ct.ChuaGui = 0 AND ct.TrangThaiMon <> 'Da huy' THEN ct.SoLuong ELSE 0 END), 0) as TongSoLuong"),
                 DB::raw("COALESCE(SUM(CASE WHEN ct.ChuaGui = 0 AND ct.TrangThaiMon <> 'Da huy' THEN ct.SoLuong * ct.DonGia ELSE 0 END), 0) as TamTinh")
             )
-            ->groupBy('po.MaOrder', 'po.MaBan', 'po.MaNV', 'po.ThoiGianTao', 'po.TrangThai', 'b.SoBan', 'kv.TenKV', 'nv.HoTen')
+            ->groupBy('po.MaOrder', 'po.MaBan', 'po.MaNV', 'po.ThoiGianTao', 'po.TrangThai', 'po.YeuCauThanhToanLuc', 'b.SoBan', 'kv.TenKV', 'nv.HoTen')
+            ->orderByRaw('po.YeuCauThanhToanLuc IS NULL')->orderBy('po.YeuCauThanhToanLuc')
             ->orderByDesc('po.ThoiGianTao');
 
         if (!empty($data['TuNgay'])) $query->whereDate('po.ThoiGianTao', '>=', $data['TuNgay']);
@@ -94,7 +95,7 @@ class CashierController extends Controller
             ->join('NHAN_VIEN as nv', 'nv.MaNV', '=', 'po.MaNV')
             ->where('po.MaOrder', $id)
             ->first([
-                'po.MaOrder', 'po.MaBan', 'po.MaNV', 'po.ThoiGianTao', 'po.TrangThai',
+                'po.MaOrder', 'po.MaBan', 'po.MaNV', 'po.ThoiGianTao', 'po.TrangThai', 'po.YeuCauThanhToanLuc',
                 'b.SoBan', 'kv.TenKV', 'kv.MaCS', 'nv.HoTen as NhanVienPhuTrach',
             ]);
 
@@ -122,6 +123,8 @@ class CashierController extends Controller
             $detail->ThanhTien = round((float) $detail->SoLuong * (float) $detail->DonGia, 2);
         }
 
+        $order->ConMonNhap = DB::table('CHI_TIET_ORDER')->where('MaOrder', $id)
+            ->where('ChuaGui', true)->where('TrangThaiMon', '<>', 'Da huy')->exists();
         $order->ChiTiet = $details;
         $order->TamTinh = $details->sum(fn ($item) => (float) $item->ThanhTien);
 
@@ -238,7 +241,7 @@ class CashierController extends Controller
             }
 
             DB::table('PHIEU_ORDER')->whereIn('MaOrder', $orderIds)
-                ->update(['TrangThai' => 'Dang thanh toan']);
+                ->update(['TrangThai' => 'Dang thanh toan', 'YeuCauThanhToanLuc' => null]);
 
             $this->writeLog('Lap hoa don', 'HOA_DON', "Tạo hóa đơn #{$invoiceId} từ order: " . implode(',', $orderIds));
 

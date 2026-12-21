@@ -10,12 +10,14 @@ import api from '../services/api'
 import '../styles/qntd-modules.css'
 import PaginationBar from '../components/PaginationBar.vue'
 
+import { allowed } from '../services/sections'
+const hasSection = key => allowed(props.user, key)
 const tabs = [
   { id: 'employees', name: 'Hồ sơ nhân viên' },
   { id: 'contracts', name: 'Hợp đồng' }, { id: 'shifts', name: 'Ca làm' },
   { id: 'attendance', name: 'Chấm công' }, { id: 'payrolls', name: 'Bảng lương' }
-]
-const tab = useSection('hr', props.user.TenVaiTro === 'Ke toan' ? ['payrolls'] : [...tabs.map(t => t.id), 'positions']), branches = ref([]), employees = ref([]), positions = ref([]), shifts = ref([])
+].filter(t => hasSection(t.id))
+const tab = useSection('hr', [...tabs.map(t => t.id), 'positions'].filter(hasSection)), branches = ref([]), employees = ref([]), positions = ref([]), shifts = ref([])
 const branch = ref(String(props.user.MaCS || '')), month = ref(new Date().toLocaleDateString('sv-SE').slice(0, 7)), q = ref('')
 const contextError = ref('')
 const rows = ref([]), total = ref(0), page = ref(1), pageSize = PAGE_SIZE, dashboard = ref({})
@@ -69,11 +71,11 @@ async function base(opening = false) {
     }
     if (!branch.value) { contextError.value = 'Không có cơ sở đang hoạt động.'; return }
     const params = branch.value ? { MaCS: branch.value } : {}
-    if (props.user.TenVaiTro === 'Ke toan') return
+    if (!hasSection('employees') && !hasSection('attendance')) return
     const [positionsResult, employeesResult, shiftsResult] = await Promise.allSettled([
-      fetchList('/hr/positions'),
+      hasSection('positions') ? fetchList('/hr/positions') : { data: [] },
       fetchList('/hr/employees', { params: { ...params, per_page: 100 } }),
-      fetchList('/hr/shifts', { params })
+      hasSection('attendance') ? fetchList('/hr/shifts', { params }) : { data: [] }
     ])
     if (positionsResult.status === 'fulfilled') positions.value = result(positionsResult.value.data).data
     else contextError.value += ' Không tải được vị trí: ' + err(positionsResult.reason)
@@ -96,7 +98,7 @@ async function load(opening = false) {
     if (tab.value === 'payrolls') params.KyLuong = month.value + '-01'
     // Show the list as soon as it arrives, even if the totals take longer.
     const list = fetchList('/hr/' + tab.value, { params })
-    fetchList('/hr/dashboard', { params: { MaCS: branch.value || undefined } })
+    if (hasSection('dashboard')) fetchList('/hr/dashboard', { params: { MaCS: branch.value || undefined } })
       .then(({ data }) => {
         if (id === requestId) dashboard.value = data?.data ?? data
       })
@@ -230,13 +232,13 @@ useResume(() => {
     <ToastMessage v-if="error" :key="'error:' + error" kind="error">{{ error }}</ToastMessage>
     <ToastMessage v-if="success" :key="'success:' + success" kind="success" @dismiss="success = ''">{{ success }}</ToastMessage>
     <p v-for="warning in payrollWarnings" :key="warning" class="rounded-lg bg-amber-50 p-3 text-xs text-amber-700">{{ warning }}</p>
-    <div class="grid gap-3 md:grid-cols-4">
-      <div v-for="[key,label] in [['TongNhanVien','Tổng nhân viên'], ['DangLam','Đang làm'], ['DaCheckIn','Đã check-in hôm nay'], ['BangLuongChoKeToan','Lương chờ kế toán']]" :key="key" class="rounded-xl border bg-white p-4">
+    <div v-if="hasSection('dashboard')" class="grid gap-3 md:grid-cols-4">
+      <div v-for="[key,label] in [['TongNhanVien','Tổng nhân viên'], ['DangLam','Đang làm'], ['DaCheckIn','Đã check-in hôm nay'], ...(hasSection('payrolls') ? [['BangLuongChoKeToan','Lương chờ kế toán']] : [])]" :key="key" class="rounded-xl border bg-white p-4">
         <p class="text-sm text-slate-500">{{ label }}</p><strong class="mt-1 block text-2xl">{{ dashboard[key] ?? '—' }}</strong>
       </div>
     </div>
     <div class="flex flex-wrap gap-2 rounded-xl border bg-white p-2">
-      <button v-for="t in tabs.filter(x => props.user.TenVaiTro !== 'Ke toan' || x.id === 'payrolls')" :key="t.id" @click="tab=t.id" class="rounded-lg px-3 py-2 text-sm font-semibold" :class="tab===t.id ? 'bg-slate-800 text-white' : 'hover:bg-slate-100'">{{ t.name }}</button>
+      <button v-for="t in tabs" :key="t.id" @click="tab=t.id" class="rounded-lg px-3 py-2 text-sm font-semibold" :class="tab===t.id ? 'bg-slate-800 text-white' : 'hover:bg-slate-100'">{{ t.name }}</button>
     </div>
     <section class="rounded-xl border bg-white p-4">
       <div class="mb-4 flex flex-wrap gap-2" v-if="tab === 'employees' || tab === 'positions'">

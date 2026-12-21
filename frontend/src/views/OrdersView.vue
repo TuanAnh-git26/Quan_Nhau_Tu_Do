@@ -258,11 +258,21 @@ async function addMenuItem(item) {
     saving.value = false
   }
 }
+async function requestPayment() {
+  const current = order.value
+  saving.value = true
+  try {
+    const { data } = await api.post(`/orders/${current.MaOrder}/request-payment`)
+    current.YeuCauThanhToanLuc = true
+    success.value = data.message
+  } catch (e) { error.value = readError(e, 'Không gửi được yêu cầu thanh toán.') }
+  finally { saving.value = false }
+}
 function canChangeLine(detail) {
-  return orderCanEdit.value && ['Cho che bien', 'Da nhan', 'Dang che bien'].includes(detail.TrangThaiMon)
+  return can('UC2.3') && orderCanEdit.value && ['Cho che bien', 'Da nhan', 'Dang che bien'].includes(detail.TrangThaiMon)
 }
 function canCancelLine(detail) {
-  return canChangeLine(detail) || (orderCanEdit.value && detail.TrangThaiMon === 'Hoan tat')
+  return canChangeLine(detail) || (can('UC2.3') && orderCanEdit.value && detail.TrangThaiMon === 'Hoan tat')
 }
 function needsApproval(detail) {
   return ['Da nhan', 'Dang che bien', 'Hoan tat'].includes(detail.TrangThaiMon)
@@ -464,7 +474,10 @@ useResume(() => {
           <div v-if="!order.ChiTiet.length" class="empty-state">Order chưa có món. Chọn món từ danh sách bên trái.</div>
         </div>
         <div class="order-total"><span>Tạm tính</span><strong>{{ money(orderTotal) }}</strong></div>
-        <div v-if="orderCanEdit" class="order-actions"><button v-if="order.TrangThai === 'Dang mo' || order.ChiTiet.every(x => x.TrangThaiMon === 'Da huy')" class="secondary-btn danger-outline" @click="cancelOrder">{{ order.TrangThai === 'Dang mo' ? 'Hủy order nháp' : 'Kết thúc order rỗng' }}</button><button class="primary-btn" :disabled="saving || !(can('UC2.2') || can('UC2.4')) || !order.ChiTiet.some(x => (x.ChuaGui || order.local) && x.TrangThaiMon !== 'Da huy')" @click="sendOrder">{{ saving ? 'Đang gửi...' : order.TrangThai === 'Da gui' ? 'Gửi món bổ sung →' : 'Gửi món →' }}</button></div>
+        <div v-if="orderCanEdit" class="order-actions">
+          <button v-if="can('UC5.1') && !order.local && order.TrangThai === 'Da gui' && order.ChiTiet.some(x => x.TrangThaiMon === 'Hoan tat') && order.ChiTiet.every(x => x.TrangThaiMon === 'Da huy' || (!x.ChuaGui && x.TrangThaiMon === 'Hoan tat'))"
+            class="secondary-btn" :disabled="saving || !!order.YeuCauThanhToanLuc" @click="requestPayment">{{ order.YeuCauThanhToanLuc ? 'Đã yêu cầu thanh toán' : 'Yêu cầu thanh toán' }}</button>
+          <button v-if="can('UC2.3') && (order.TrangThai === 'Dang mo' || order.ChiTiet.every(x => x.TrangThaiMon === 'Da huy'))" class="secondary-btn danger-outline" @click="cancelOrder">{{ order.TrangThai === 'Dang mo' ? 'Hủy order nháp' : 'Kết thúc order rỗng' }}</button><button class="primary-btn" :disabled="saving || !(can('UC2.2') || can('UC2.4')) || !order.ChiTiet.some(x => (x.ChuaGui || order.local) && x.TrangThaiMon !== 'Da huy')" @click="sendOrder">{{ saving ? 'Đang gửi...' : order.TrangThai === 'Da gui' ? 'Gửi món bổ sung →' : 'Gửi món →' }}</button></div>
         <div v-else class="sent-note">Order đã gửi. Bạn có thể thêm món gọi thêm; món mới được ghi nhận riêng để Bếp/Bar tiếp nhận.</div>
       </template>
     </section>

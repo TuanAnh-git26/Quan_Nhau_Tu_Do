@@ -344,7 +344,7 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
               <span class="ticket-status" :class="item.TrangThaiMon === 'Da nhan' ? 'status-accepted' : 'status-waiting'">
                 {{ statusLabel(item.TrangThaiMon) }}
               </span>
-              <button class="ticket-action action-new" :disabled="!!item.ChoNguyenLieu || savingIds.includes(item.MaCTOrder)" @click="updateItem(item)">
+              <button v-if="props.user.Quyen.some(code => ['*','UC3.2'].includes(code))" class="ticket-action action-new" :disabled="!!item.ChoNguyenLieu || savingIds.includes(item.MaCTOrder)" @click="updateItem(item)">
                 {{ item.ChoNguyenLieu ? 'Chờ nguyên liệu' : savingIds.includes(item.MaCTOrder) ? 'Đang lưu...' : actionLabel(item) }}
               </button>
             </div>
@@ -374,7 +374,7 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
             </div>
             <div class="ticket-bottom">
               <span class="ticket-status status-cooking">Đang chế biến</span>
-              <button class="ticket-action action-cooking" :disabled="!!item.ChoNguyenLieu || savingIds.includes(item.MaCTOrder)" @click="updateItem(item)">
+              <button v-if="props.user.Quyen.some(code => ['*','UC3.2'].includes(code))" class="ticket-action action-cooking" :disabled="!!item.ChoNguyenLieu || savingIds.includes(item.MaCTOrder)" @click="updateItem(item)">
                 {{ item.ChoNguyenLieu ? 'Chờ nguyên liệu' : savingIds.includes(item.MaCTOrder) ? 'Đang lưu...' : 'Hoàn tất món' }}
               </button>
             </div>

@@ -51,7 +51,7 @@ class SystemAdminController extends Controller
     {
         $data = $request->validate([
             'Quyen' => ['required', 'array'],
-            'Quyen.*' => ['required', 'string', 'distinct', 'regex:/^UC[1-8]\.\d+$/'],
+            'Quyen.*' => ['required', 'string', 'distinct', 'regex:/^UC(?:1\.[1-3]|2\.[1-5]|3\.[1-3]|4\.[1-7]|5\.[1-6]|6\.[1-4]|7\.[1-6]|8\.[1-5])$/D'],
         ]);
         DB::transaction(function () use ($request, $id, $data) {
             $role = DB::table('VAI_TRO')->where('MaVaiTro', $id)->lockForUpdate()->first();

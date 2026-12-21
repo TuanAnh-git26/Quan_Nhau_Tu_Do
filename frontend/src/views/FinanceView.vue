@@ -210,7 +210,7 @@ useResume(() => {
         <button v-if="mayCreate" :disabled="busy || (needsEmployee && !employee)" class="rounded-lg bg-slate-800 px-3 py-2 text-sm text-white" @click="open()">+ Tạo mới</button>
       </div>
       <div v-if="tab === 'overview'" class="finance-metrics grid gap-3 md:grid-cols-3">
-        <div v-for="[key, title] in [['DoanhThuThanhToan', 'Doanh thu đã thanh toán'], ['ThuKhac', 'Thu nhập khác'], ['ChiKhac', 'Chi khác đã duyệt'], ['TongThu', 'Tổng thu'], ['ChenhLechThuChi', 'Chênh lệch thu – chi'], ['GiaoDichThanhCong', 'Giao dịch thành công']]" :key="key" class="rounded-xl bg-slate-50 p-5"><p class="text-sm text-slate-500"><IncomeLabel v-if="key === 'ThuKhac'" /><span v-else>{{ title }}</span></p><strong class="mt-2 block text-2xl">{{ key === 'GiaoDichThanhCong' ? stats[key] || 0 : cash(stats[key]) }}</strong></div>
+        <div v-for="[key, title] in [['DoanhThuThanhToan', 'Doanh thu đã thanh toán'], ['ThuKhac', 'Thu nhập khác'], ['ChiKhac', 'Chi khác đã duyệt'], ['TongThu', 'Tổng thu'], ['ChenhLechThuChi', 'Chênh lệch thu – chi'], ['GiaoDichThanhCong', 'Giao dịch thành công'], ['GiaTriNhap', 'Giá trị nhập trong kỳ'], ['GiaTriXuat', 'Giá trị xuất trong kỳ'], ['GiaTriTonHienTai', 'Giá trị tồn hiện tại']]" :key="key" class="rounded-xl bg-slate-50 p-5"><p class="text-sm text-slate-500"><IncomeLabel v-if="key === 'ThuKhac'" /><span v-else>{{ title }}</span></p><strong class="mt-2 block text-2xl">{{ key === 'GiaoDichThanhCong' ? stats[key] || 0 : cash(stats[key]) }}</strong></div>
         <p class="text-xs text-slate-500 md:col-span-3">Chênh lệch thu – chi chưa phải lợi nhuận vì chưa trừ đầy đủ giá vốn và chi phí vận hành.</p>
       </div>
       <template v-else>

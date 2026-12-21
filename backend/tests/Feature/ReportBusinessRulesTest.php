@@ -1110,4 +1110,162 @@ class ReportBusinessRulesTest extends TestCase
         $result = $this->getJson("/api/finance/promotion-performance?MaCS=$b")->assertOk()->assertJsonPath('data.0.SoHoaDon', 1);
         $this->assertEquals(5000, $result->json('data.0.ChenhDoanhThu'));
     }
+
+    public function test_pos_request_is_idempotent_scoped_and_consumed_by_invoice(): void
+    {
+        $branch = $this->branch();
+        $staff = $this->identity($branch, ['UC5.1']);
+        $this->signIn($staff, $branch);
+        $order = $this->order($this->table($branch), $staff['employee']);
+        $line = $this->orderLine($order);
+        $url = "/api/orders/$order/request-payment";
+        $this->postJson($url)->assertUnprocessable();
+        DB::table('CHI_TIET_ORDER')->where('MaCTOrder', $line)->update(['TrangThaiMon'=>'Hoan tat']);
+        $this->postJson($url)->assertOk();
+        $stamp = DB::table('PHIEU_ORDER')->where('MaOrder', $order)->value('YeuCauThanhToanLuc');
+        $this->assertNotNull($stamp);
+        $this->travel(3)->seconds();
+        $this->postJson($url)->assertOk();
+        $this->assertDatabaseHas('PHIEU_ORDER', ['MaOrder'=>$order, 'YeuCauThanhToanLuc'=>$stamp,'NguoiYeuCau'=>$staff['employee']]);
+        $this->postJson('/api/cashier/invoices', [])->assertForbidden();
+        $other = $this->branch();
+        $this->signIn($this->identity($other, ['UC5.1']), $other);
+        $this->postJson($url)->assertForbidden();
+        $this->getJson("/api/cashier/orders/$order")->assertForbidden();
+        $cashier = $this->identity($branch, ['UC5.1','UC5.2','UC5.4'], 'Thu ngan');
+        $this->signIn($cashier, $branch);
+        $this->getJson("/api/cashier/orders?MaCS=$branch")->assertOk()->assertJsonPath('data.0.MaOrder', $order);
+        $this->postJson('/api/cashier/invoices', ['MaOrders'=>[$order],'MaNV'=>$cashier['employee']])->assertOk();
+        $this->assertDatabaseHas('PHIEU_ORDER', ['MaOrder'=>$order, 'YeuCauThanhToanLuc'=>null]);
+        $this->postJson($url)->assertUnprocessable();
+    }
+
+    public function test_supervisor_shift_lookup_without_payroll_or_cash_collection(): void
+    {
+        $branch = $this->branch();
+        $this->signIn($this->identity($branch, ['UC5.6','UC6.3'], 'Giam sat'), $branch);
+        foreach (['hr/shifts','hr/attendance','cashier/shifts','cashier/shift-reports'] as $path) {
+            $this->getJson("/api/$path?MaCS=$branch")->assertOk();
+        }
+        $this->getJson("/api/hr/payrolls?MaCS=$branch")->assertForbidden();
+        $this->postJson('/api/hr/shifts', [])->assertForbidden();
+        $this->postJson('/api/cashier/invoices/1/payments', [])->assertForbidden();
+    }
+
+    private function deliveryFixture(): array
+    {
+        $branch = $this->branch();
+        $worker = $this->identity($branch, ['UC4.2'], 'Kho');
+        $buyer = $this->identity($branch, ['UC4.7'], 'Mua hang');
+        $this->signIn($worker, $branch);
+        $supplier = DB::table('NHA_CUNG_CAP')->insertGetId([
+            'TenNCC'=>'NCC '.Str::random(8), 'Email'=>Str::random(8).'@example.org','TrangThai'=>'Dang hop tac',
+        ], 'MaNCC');
+        $ingredient = DB::table('NGUYEN_LIEU')->insertGetId([
+            'TenNL'=>Str::random(8),'DonViTinh'=>'kg','TonToiThieu'=>0,'TrangThai'=>'Dang su dung',
+        ], 'MaNL');
+        $header = ['MaNCC'=>$supplier, 'MaCS'=>$branch];
+        $po = DB::table('DON_DAT_HANG')->insertGetId($header + ['MaNV'=>$buyer['employee'],'TrangThai'=>'Da duyet'], 'MaPO');
+        DB::table('CT_DON_DAT_HANG')->insert(['MaPO'=>$po,'MaNL'=>$ingredient,'SoLuong'=>10,'DonGia'=>100]);
+        $body = $header + ['MaNV'=>$worker['employee'],'MaPO'=>$po,'items'=>[
+            ['MaNL'=>$ingredient,'SoLuongNhap'=>13,'DonGia'=>100,'DatChatLuong'=>true],
+        ]];
+        return [$branch,$worker,$buyer,$body];
+    }
+
+    public function test_delivery_approval_and_refusal_only_change_stock_on_confirmation(): void
+    {
+        foreach ([true,false] as $accept) {
+            [$branch,$worker,$buyer,$body] = $this->deliveryFixture();
+            $id = $this->postJson('/api/inventory/receipts', $body)->assertCreated()->json('MaPN');
+            $base = "/api/inventory/receipts/$id";
+            $this->postJson("$base/confirm")->assertUnprocessable();
+            $line = DB::table('CT_PHIEU_NHAP')->where('MaPN',$id)->first();
+            $decision = ['MaCTPN'=>$line->MaCTPN,'Duyet'=>$accept,'LyDo'=>'Đối chiếu chứng từ'];
+            $this->postJson("$base/review",$decision)->assertForbidden();
+            $this->signIn($buyer, $branch);
+            $this->getJson("/api/inventory/receipts?MaCS=$branch")->assertOk()->assertJsonPath('0.items.0.XuLyVuot','Cho duyet');
+            $this->postJson("$base/review",$decision)->assertOk();
+            $this->postJson("$base/review",$decision)->assertConflict();
+            $this->assertDatabaseHas('CT_PHIEU_NHAP',['MaPN'=>$id,'SoLuongCon'=>0,'NguoiXuLy'=>$buyer['employee']]);
+            $this->signIn($worker,$branch);
+            $this->postJson("$base/confirm")->assertOk();
+            $this->postJson("$base/confirm")->assertUnprocessable();
+            $this->assertDatabaseHas('CT_PHIEU_NHAP',['MaPN'=>$id,'SoLuongCon'=>$accept ? 13 : 10]);
+            $this->assertDatabaseHas('DON_DAT_HANG',['MaPO'=>$body['MaPO'],'TrangThai'=>'Da nhan du']);
+        }
+    }
+
+    public function test_refused_and_expired_lines_are_recorded_without_lots(): void
+    {
+        [$branch,,,$body] = $this->deliveryFixture();
+        $body['items'][0]['DatChatLuong'] = false;
+        $this->postJson('/api/inventory/receipts',$body)->assertUnprocessable();
+        $body['items'][0]['LyDoLoai'] = 'Hỏng';
+        foreach (['Hỏng','Quá hạn'] as $reason) {
+            $id = $this->postJson('/api/inventory/receipts',$body)->assertCreated()->json('MaPN');
+            $this->assertDatabaseMissing('CT_PHIEU_NHAP',['MaPN'=>$id]);
+            $this->assertDatabaseHas('PHIEU_NHAP_KHO',['MaPN'=>$id,'TrangThai'=>'Da huy']);
+            $this->assertStringContainsString($reason,$this->getJson("/api/inventory/receipts?MaCS=$branch")->assertOk()->json('0.HangLoai.0.LyDoLoai'));
+            $body['items'][0]['DatChatLuong'] = true;
+            $body['items'][0]['HanSuDung'] = today()->subDay()->toDateString();
+        }
+    }
+
+    public function test_purchase_mail_requires_transport_and_cannot_repeat(): void
+    {
+        [$branch,,$buyer,$body] = $this->deliveryFixture();
+        $po = $body['MaPO'];
+        $url = "/api/inventory/purchase-orders/$po/send";
+        $this->signIn($buyer,$branch);
+        config(['mail.default'=>'log']);
+        $this->postJson($url)->assertUnprocessable();
+        $this->assertDatabaseHas('DON_DAT_HANG',['MaPO'=>$po,'TrangThai'=>'Da duyet']);
+        config(['mail.default'=>'array']);
+        $this->postJson($url)->assertOk();
+        $this->postJson($url)->assertUnprocessable();
+        $messages = app('mailer')->getSymfonyTransport()->messages();
+        $this->assertCount(1,$messages);
+        $this->assertStringContainsString("Đơn mua hàng #$po",$messages->first()->getOriginalMessage()->getTextBody());
+        $this->assertDatabaseHas('DON_DAT_HANG',['MaPO'=>$po,'TrangThai'=>'Da gui']);
+    }
+
+    public function test_partial_delivery_next_date_and_branch_stock_totals(): void
+    {
+        [$branch,$worker,$buyer,$body] = $this->deliveryFixture();
+        $body['items'][0]['SoLuongNhap'] = 4;
+        $po = $body['MaPO'];
+        $submit = function () use ($body) {
+            $id = $this->postJson('/api/inventory/receipts',$body)->assertCreated()->json('MaPN');
+            $this->postJson("/api/inventory/receipts/$id/confirm")->assertOk();
+        };
+        $submit();
+        $this->assertDatabaseHas('DON_DAT_HANG',['MaPO'=>$po,'TrangThai'=>'Da nhan mot phan']);
+        $this->signIn($buyer,$branch);
+        $date = today()->addDay()->toDateString();
+        $this->patchJson("/api/inventory/purchase-orders/$po/delivery", ['NgayGiaoTiep'=>$date])->assertOk();
+        $this->assertDatabaseHas('DON_DAT_HANG',['MaPO'=>$po,'NgayGiaoTiep'=>$date]);
+        $this->signIn($worker,$branch);
+        $submit();
+        $this->signIn($this->identity($branch,['UC7.5'],'Ke toan'),$branch);
+        $day = now()->toDateString();
+        $this->getJson("/api/finance/dashboard?MaCS=$branch&from=$day&to=$day")->assertOk()
+            ->assertJsonPath('GiaTriTonHienTai',800)->assertJsonPath('GiaTriNhap',800)
+            ->assertJsonPath('GiaTriXuat',0)->assertJsonPath('ChenhLechThuChi',0);
+    }
+
+    public function test_report_permission_catalog_accepts_39_codes_only(): void
+    {
+        $branch = $this->branch();
+        $this->signIn($this->identity($branch,['UC8.3'],'IT'),$branch);
+        $role = $this->identity($branch, ['UC2.2'])['user']->MaVaiTro;
+        $codes = [];
+        foreach ([3,5,3,7,6,4,6,5] as $group => $size) {
+            for ($i = 1; $i <= $size; $i++) $codes[] = 'UC'.($group+1).'.'.$i;
+        }
+        $url = "/api/system/roles/$role/permissions";
+        $this->putJson($url,['Quyen'=>$codes])->assertOk();
+        $this->putJson($url,['Quyen'=>['UC5.7']])->assertUnprocessable();
+        $this->getJson($url)->assertOk()->assertExactJson($codes);
+    }
 }
