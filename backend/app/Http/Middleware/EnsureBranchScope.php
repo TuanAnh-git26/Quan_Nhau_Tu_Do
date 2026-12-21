@@ -51,7 +51,7 @@ class EnsureBranchScope
         $branchScoped = preg_match(
             '~^api/(?:areas|tables|available-tables|reservations|orders|employees|menu-items|complaints'
             . '|bep-bar/(?:orders|issue-request-options|issue-requests)'
-            . '|inventory/(?:dashboard|stock|purchase-orders|receipts|issues|stocktakes)'
+            . '|inventory/(?:dashboard|director-summary|stock|purchase-orders|receipts|issues|stocktakes)'
             . '|cashier/(?:orders|invoices|shifts|shift-summary|shift-reports)'
             . '|hr/(?:dashboard|employees|contracts|shifts|attendance|payrolls)'
             . '|finance/(?:dashboard|reconciliation|vouchers|budgets|promotion-performance))$~',
@@ -75,12 +75,11 @@ class EnsureBranchScope
         $isComplaintSubmission = $path === 'api/complaints' && $request->isMethod('post');
 
         if ($request->filled('MaBan') && !$isComplaintSubmission) {
-            $tableBranch = DB::table('BAN as b')
+            $ids = array_unique((array) $request->input('MaBan'));
+            $count = DB::table('BAN as b')
                 ->join('KHU_VUC as kv', 'kv.MaKV', '=', 'b.MaKV')
-                ->where('b.MaBan', $request->input('MaBan'))
-                ->value('kv.MaCS');
-
-            abort_unless((int) $tableBranch === $branch, 403, 'Bàn không thuộc cơ sở.');
+                ->whereIn('b.MaBan', $ids)->where('kv.MaCS', $branch)->count();
+            abort_unless($count === count($ids), 403, 'Bàn không thuộc cơ sở.');
         }
 
         if ($request->filled('MaCa')) {

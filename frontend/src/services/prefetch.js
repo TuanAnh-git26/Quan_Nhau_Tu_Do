@@ -39,7 +39,7 @@ export function openingReads(user, branches, date = new Date()) {
     if (user.Quyen.includes('UC2.4')) add('orders', '/service-notifications', branch)
   }
   if (can('UC3.1', 'UC3.2')) {
-    add('bep-bar', '/bep-bar/orders', { ...branch, BoPhan: user.TenVaiTro === 'Bar' ? 'Bar' : 'Bep', ...page })
+    add('bep-bar', '/bep-bar/orders', { ...branch, BoPhan: user.TenVaiTro === 'Bar' ? 'Bar' : 'Bep', board: 1 })
     if (can('UC2.4')) add('bep-bar', '/service-notifications', branch)
   }
   if (can('UC2.5')) add('complaints', '/complaints', { MaCS, ...page })

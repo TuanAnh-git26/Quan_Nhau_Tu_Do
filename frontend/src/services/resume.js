@@ -1,6 +1,6 @@
 import { onActivated, onDeactivated, onUnmounted } from 'vue'
 import { readGeneration } from './api.js'
-import { subscribe } from './live.js'
+import { connected, subscribe } from './live.js'
 import { affects } from './topics.js'
 
 // Coalesce bursts, keep one trailing refresh during an in-flight read, and
@@ -8,6 +8,7 @@ import { affects } from './topics.js'
 export function useResume(refresh, {
   page, blocked, live = refresh, interval = 10000, leave, failed,
 } = {}) {
+  let clock
   let first = true
   let last = Date.now()
   let version = readGeneration()
@@ -38,6 +39,12 @@ export function useResume(refresh, {
   }
   onActivated(() => {
     unsubscribe = subscribe(schedule)
+    // Booking windows can start or expire even without a write event.
+    if (page === 'areas-tables' || page === 'orders') {
+      clock = setInterval(() => {
+        if (connected.value && !document.hidden) schedule('dining')
+      }, 30000)
+    }
     if (first) {
       first = false
       return
@@ -53,6 +60,7 @@ export function useResume(refresh, {
     if (!unsubscribe) return
     unsubscribe()
     unsubscribe = undefined
+    clearInterval(clock)
     clearTimeout(timer)
     timer = undefined
     dirty = false

@@ -778,6 +778,7 @@ useResume(async () => {
           <tr v-else-if="!issues.length"><td colspan="6" class="empty-state">Chưa có phiếu xuất kho.</td></tr>
           <tr v-for="item in visibleRows" :key="item.MaPX">
             <td class="code-cell">#PX-{{ item.MaPX }}
+              <p v-if="item.MaCTOrder">Dòng món #{{ item.MaCTOrder }}</p>
               <p v-if="item.DeNghi">{{ requestSummary(item) }}</p>
               <button v-if="item.DeNghi && item.TrangThai === 'Cho xac nhan'" :disabled="saving" class="primary-btn" @click="approveIssue(item)">Xác nhận xuất</button>
             </td><td>{{ dateTime(item.NgayXuat) }}</td><td>{{ item.BoPhanNhan === 'Bep' ? 'Bếp' : 'Bar' }}</td><td>{{ item.NguoiLap }}</td><td>{{ item.NguoiDuyet || '—' }}</td><td><span :class="statusClass(item.TrangThai)">{{ docStatus(item.TrangThai) }}</span></td>

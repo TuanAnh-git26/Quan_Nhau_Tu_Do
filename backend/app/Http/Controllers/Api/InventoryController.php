@@ -138,6 +138,14 @@ class InventoryController extends Controller
         });
     }
 
+    public function directorSummary(Request $request)
+    {
+        $summary = $this->dashboard($request)->getData(true);
+        return response()->json(array_intersect_key($summary, array_flip([
+            'MaCS', 'GiaTriTonKho', 'SoNguyenLieuCanNhap', 'POChoDuyet',
+        ])));
+    }
+
     public function dashboard(Request $request)
     {
         $branchId = $this->branchId($request);
@@ -460,6 +468,11 @@ class InventoryController extends Controller
             $query->where('po.TrangThai', $request->input('TrangThai'));
         }
 
+        if ($request->boolean('summary')) {
+            return response()->json($query->select('po.MaPO','po.MaNV','ncc.TenNCC')
+                ->selectSub(DB::table('CT_DON_DAT_HANG')->selectRaw('COALESCE(SUM(SoLuong * DonGia), 0)')
+                    ->whereColumn('MaPO','po.MaPO'), 'TongTien')->limit(10)->get());
+        }
         $orders = $query->limit(100)->get();
         foreach ($orders as $order) {
             $payload = $this->purchaseOrderPayload((int) $order->MaPO);
@@ -940,13 +953,31 @@ class InventoryController extends Controller
         $user = $request->user();
         abort_unless(in_array($user->TenVaiTro, ['Bep','Bar'], true), 403);
         $data = $request->validate([
+            'MaCTOrder' => ['nullable','integer','min:1'],
             'items' => ['required','array','min:1','max:100'],
             'items.*' => ['array:MaNL,SoLuongXuat'],
             'items.*.MaNL' => ['required','integer','distinct',Rule::exists('NGUYEN_LIEU','MaNL')->where('TrangThai','Dang su dung')],
             'items.*.SoLuongXuat' => ['required','numeric','decimal:0,3','gt:0'],
         ]);
         return DB::transaction(function () use ($user, $data) {
+            $line = $data['MaCTOrder'] ?? null;
+            if ($line) {
+                $ticket = DB::table('CHI_TIET_ORDER as c')
+                    ->join('PHIEU_ORDER as o','o.MaOrder','=','c.MaOrder')
+                    ->join('BAN as b','b.MaBan','=','o.MaBan')
+                    ->join('KHU_VUC as k','k.MaKV','=','b.MaKV')
+                    ->join('MON as m','m.MaMon','=','c.MaMon')
+                    ->join('DANH_MUC_MON as d','d.MaDM','=','m.MaDM')
+                    ->where('c.MaCTOrder', $line)->where('c.ChuaGui', false)
+                    ->whereRaw('COALESCE(c.NoiNhan,d.NoiCheBien) = ?', [$user->TenVaiTro])
+                    ->where('k.MaCS', $user->MaCS)->whereIn('o.TrangThai', ['Da gui','Dang thanh toan'])
+                    ->whereNotIn('c.TrangThaiMon', ['Da huy','Hoan tat'])->lockForUpdate()->first();
+                abort_unless($ticket, 422, 'Món không thuộc bảng chế biến hiện tại.');
+                abort_if(DB::table('PHIEU_XUAT_KHO')->where('MaCTOrder', $line)
+                    ->where('TrangThai','Cho xac nhan')->lockForUpdate()->first(), 409, 'Món đã có đề nghị đang chờ.');
+            }
             $id = DB::table('PHIEU_XUAT_KHO')->insertGetId([
+                'MaCTOrder' => $line,
                 'MaNV'=>$user->MaNV, 'MaCS'=>$user->MaCS, 'BoPhanNhan'=>$user->TenVaiTro,
                 'NgayXuat'=>now(), 'TrangThai'=>'Cho xac nhan',
                 'DeNghi'=>json_encode($data['items'], JSON_THROW_ON_ERROR),

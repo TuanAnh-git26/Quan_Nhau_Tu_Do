@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\DiningState;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -59,8 +60,8 @@ class CashierController extends Controller
             ->select(
                 'po.MaOrder', 'po.MaBan', 'po.MaNV', 'po.ThoiGianTao', 'po.TrangThai',
                 'b.SoBan', 'kv.TenKV', 'nv.HoTen as NhanVienPhuTrach',
-                DB::raw("COALESCE(SUM(CASE WHEN ct.TrangThaiMon <> 'Da huy' THEN ct.SoLuong ELSE 0 END), 0) as TongSoLuong"),
-                DB::raw("COALESCE(SUM(CASE WHEN ct.TrangThaiMon <> 'Da huy' THEN ct.SoLuong * ct.DonGia ELSE 0 END), 0) as TamTinh")
+                DB::raw("COALESCE(SUM(CASE WHEN ct.ChuaGui = 0 AND ct.TrangThaiMon <> 'Da huy' THEN ct.SoLuong ELSE 0 END), 0) as TongSoLuong"),
+                DB::raw("COALESCE(SUM(CASE WHEN ct.ChuaGui = 0 AND ct.TrangThaiMon <> 'Da huy' THEN ct.SoLuong * ct.DonGia ELSE 0 END), 0) as TamTinh")
             )
             ->groupBy('po.MaOrder', 'po.MaBan', 'po.MaNV', 'po.ThoiGianTao', 'po.TrangThai', 'b.SoBan', 'kv.TenKV', 'nv.HoTen')
             ->orderByDesc('po.ThoiGianTao');
@@ -102,7 +103,7 @@ class CashierController extends Controller
         $details = DB::table('CHI_TIET_ORDER as ct')
             ->join('MON as m', 'm.MaMon', '=', 'ct.MaMon')
             ->where('ct.MaOrder', $id)
-            ->where('ct.TrangThaiMon', '<>', 'Da huy')
+            ->where('ct.ChuaGui', false)->where('ct.TrangThaiMon', '<>', 'Da huy')
             ->orderBy('ct.MaCTOrder')
             ->get([
                 'ct.MaCTOrder', 'ct.MaMon', 'm.TenMon', 'ct.SoLuong', 'ct.DonGia',
@@ -180,6 +181,13 @@ class CashierController extends Controller
                 ->lockForUpdate()
                 ->get();
 
+            if ($lines->contains('ChuaGui', 1)) {
+                throw ValidationException::withMessages(['MaOrders' => 'Còn món nháp. Hãy gửi hoặc bỏ món trước khi lập hóa đơn.']);
+            }
+            if (DB::table('PHIEU_XUAT_KHO')->whereIn('MaCTOrder', $lines->pluck('MaCTOrder'))
+                ->where('TrangThai', 'Cho xac nhan')->lockForUpdate()->first()) {
+                throw ValidationException::withMessages(['MaOrders' => 'Món đang chờ nguyên liệu. Hãy xử lý trước khi lập hóa đơn.']);
+            }
             $invoiceLines = [];
             $total = 0.0;
             foreach ($lines as $line) {
@@ -1066,7 +1074,16 @@ class CashierController extends Controller
             if (!$hasUnbilled && !$hasUnpaidInvoice) {
                 DB::table('PHIEU_ORDER')->where('MaOrder', $orderId)->update(['TrangThai' => 'Da thanh toan']);
                 $tableId = DB::table('PHIEU_ORDER')->where('MaOrder', $orderId)->value('MaBan');
-                if ($tableId) $this->releaseTableIfDone((int) $tableId);
+                $booking = DB::table('PHIEU_ORDER')->where('MaOrder', $orderId)->value('MaDatBan');
+                if ($booking) {
+                    $state = DB::table('DAT_BAN')->where('MaDatBan', $booking)->lockForUpdate()->value('TrangThai');
+                    $tables = DB::table('DAT_BAN_BAN')->where('MaDatBan', $booking)->pluck('MaBan');
+                    if ($state === 'Khach da den' && !DiningState::openOrders($tables)->lockForUpdate()->first()) {
+                        DiningState::changeBooking($booking, 'Hoan tat');
+                    }
+                } elseif ($tableId) {
+                    $this->releaseTableIfDone((int) $tableId);
+                }
             }
         }
 

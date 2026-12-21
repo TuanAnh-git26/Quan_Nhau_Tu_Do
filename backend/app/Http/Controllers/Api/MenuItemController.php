@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\DiningState;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -79,13 +80,6 @@ class MenuItemController extends Controller
             $query->where('m.MaDM', $data['MaDM']);
         }
 
-        if (!empty($data['TrangThai'])) {
-            $query->where(
-                'm.TrangThai',
-                $data['TrangThai']
-            );
-        }
-
         $items = $query
             ->orderBy('dm.TenDM')
             ->orderBy('m.TenMon')
@@ -101,6 +95,10 @@ class MenuItemController extends Controller
             );
         }
 
+        if (!empty($data['TrangThai'])) {
+            $selling = $data['TrangThai'] === 'Dang ban';
+            $items = $items->filter(fn ($item) => $item->CoTheBan === $selling)->values();
+        }
         return response()->json($items);
     }
 
@@ -247,6 +245,7 @@ class MenuItemController extends Controller
             $data,
             $existingPrice
         ) {
+            DiningState::preserveDepartment('m.MaMon', $id);
             DB::table('MON')
                 ->where('MaMon', $id)
                 ->update([

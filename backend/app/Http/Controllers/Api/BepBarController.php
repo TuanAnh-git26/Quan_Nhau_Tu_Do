@@ -26,6 +26,9 @@ class BepBarController extends Controller
             ->join('MON as m', 'm.MaMon', '=', 'ct.MaMon')
             ->join('DANH_MUC_MON as dm', 'dm.MaDM', '=', 'm.MaDM')
             ->join('NHAN_VIEN as nv', 'nv.MaNV', '=', 'po.MaNV')
+            ->leftJoin('PHIEU_XUAT_KHO as px', fn ($join) => $join
+                ->on('px.MaCTOrder', '=', 'ct.MaCTOrder')->where('px.TrangThai', 'Cho xac nhan'))
+            ->where('ct.ChuaGui', false)
             ->where('kv.MaCS', $branchId)
             ->whereIn('po.TrangThai', ['Da gui', 'Dang thanh toan'])
             ->where('ct.TrangThaiMon', '<>', 'Da huy')
@@ -34,8 +37,8 @@ class BepBarController extends Controller
                 'ct.GhiChu', 'ct.TrangThaiMon', 'ct.ThoiGianNhan',
                 'ct.ThoiGianBatDauCheBien', 'ct.ThoiGianHoanTat',
                 'po.ThoiGianTao', 'po.MaNV', 'b.SoBan', 'kv.TenKV', 'kv.MaCS',
-                'm.TenMon', 'm.DonViTinh', 'dm.TenDM', 'dm.NoiCheBien',
-                'nv.HoTen as NhanVienPhuTrach',
+                'm.TenMon', 'm.DonViTinh', 'dm.TenDM', DB::raw('COALESCE(ct.NoiNhan, dm.NoiCheBien) as NoiCheBien'),
+                'nv.HoTen as NhanVienPhuTrach', 'px.MaPX as ChoNguyenLieu', 'px.NgayXuat',
             ]);
     }
 
@@ -49,6 +52,7 @@ class BepBarController extends Controller
                 'Cho che bien', 'Da nhan', 'Dang che bien', 'Hoan tat', 'Tat ca',
             ])],
             'q' => ['nullable', 'string', 'max:100'],
+            'board' => ['sometimes', 'boolean'],
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:5', 'max:100'],
         ]);
@@ -59,8 +63,16 @@ class BepBarController extends Controller
         if (in_array($request->user()->TenVaiTro, ['Bep','Bar'], true)) {
             $department = $request->user()->TenVaiTro;
         }
+        $departments = [];
+        if ($request->boolean('board')) {
+            $departments = (clone $query)->select(DB::raw('COALESCE(ct.NoiNhan, dm.NoiCheBien) as dept'))
+                ->selectRaw('COUNT(*) as quantity')->where('ct.TrangThaiMon', '<>', 'Hoan tat')
+                ->when(in_array($request->user()->TenVaiTro, ['Bep','Bar'], true),
+                    fn ($q) => $q->whereRaw('COALESCE(ct.NoiNhan, dm.NoiCheBien) = ?', [$department]))
+                ->groupBy('dept')->pluck('quantity', 'dept');
+        }
         if ($department) {
-            $query->where('dm.NoiCheBien', $department);
+            $query->whereRaw('COALESCE(ct.NoiNhan, dm.NoiCheBien) = ?', [$department]);
         }
 
         $status = $data['TrangThaiMon'] ?? null;
@@ -95,7 +107,7 @@ class BepBarController extends Controller
         }
 
         // The counters cover all matching tickets, including other pages.
-        $byStatus = (clone $query)->select('ct.TrangThaiMon')
+        $byStatus = $request->boolean('board') ? null : (clone $query)->select('ct.TrangThaiMon')
             ->selectRaw('COUNT(*) AS quantity')->groupBy('ct.TrangThaiMon')
             ->pluck('quantity', 'ct.TrangThaiMon');
 
@@ -110,8 +122,15 @@ class BepBarController extends Controller
         ->orderBy('ct.ThoiGianNhan')
         ->orderBy('ct.MaCTOrder');
 
-        $result = $query->paginate((int) ($data['per_page'] ?? 10), ['*'], 'page', null, $byStatus->sum());
-        return response()->json($result->toArray() + ['counts' => [
+        // A board has independent scroll columns. Derive all column counts from
+        // the same result so a concurrent transition cannot desync the badges.
+        $result = $request->boolean('board')
+            ? ['data' => $query->get(), 'departments' => $departments]
+            : $query->paginate((int) ($data['per_page'] ?? 10), ['*'], 'page', null, $byStatus->sum())->toArray();
+        if ($request->boolean('board')) {
+            $byStatus = $result['data']->countBy('TrangThaiMon');
+        }
+        return response()->json($result + ['counts' => [
             'pending' => ($byStatus['Cho che bien'] ?? 0) + ($byStatus['Da nhan'] ?? 0),
             'cooking' => (int) ($byStatus['Dang che bien'] ?? 0),
             'completed' => (int) ($byStatus['Hoan tat'] ?? 0),
@@ -153,7 +172,7 @@ class BepBarController extends Controller
                 ->where('ct.MaCTOrder', $detailId)
                 ->first([
                     'kv.MaCS',
-                    'dm.NoiCheBien',
+                    DB::raw('COALESCE(ct.NoiNhan, dm.NoiCheBien) as NoiCheBien'),
                     'po.TrangThai as TrangThaiOrder'
                 ]);
 
@@ -186,6 +205,10 @@ class BepBarController extends Controller
                     'TrangThaiMon' => 'Order chưa được gửi hoặc đã kết thúc.',
                 ]);
             }
+
+            abort_if($line->ChuaGui, 422, 'Món chưa gửi.');
+            abort_if(DB::table('PHIEU_XUAT_KHO')->where('MaCTOrder', $detailId)
+                ->where('TrangThai', 'Cho xac nhan')->exists(), 422, 'Đang chờ Kho xác nhận xuất nguyên liệu.');
 
             if ($line->TrangThaiMon === 'Da huy') {
                 throw ValidationException::withMessages([
@@ -264,16 +287,15 @@ class BepBarController extends Controller
         $rows = $this->itemsQuery($branch)
             ->when($request->user()->TenVaiTro === 'Phuc vu',
                 fn ($q) => $q->where('po.MaNV', $request->user()->MaNV))
-            ->where('ct.TrangThaiMon','Hoan tat')
-            ->whereNotNull('ct.ThoiGianHoanTat')
-            ->where('ct.ThoiGianHoanTat', '>=', now()->subHours(24))
+            ->where(fn ($q) => $q->whereNotNull('px.MaPX')->orWhere(fn ($done) => $done
+                ->where('ct.TrangThaiMon','Hoan tat')->where('ct.ThoiGianHoanTat', '>=', now()->subHours(24))))
+            ->orderByDesc('px.MaPX')
             ->orderByDesc('ct.ThoiGianHoanTat')
-            ->limit(30)
             ->get();
 
         foreach ($rows as $row) {
-            $row->MaTB = $row->MaCTOrder;
-            $row->ThoiGianTao = $row->ThoiGianHoanTat;
+            $row->MaTB = $row->ChoNguyenLieu ? -$row->ChoNguyenLieu : $row->MaCTOrder;
+            $row->ThoiGianTao = $row->NgayXuat ?? $row->ThoiGianHoanTat;
             $row->NhanVienNhan = $row->NhanVienPhuTrach;
 
             $row->NoiDung =
@@ -281,11 +303,11 @@ class BepBarController extends Controller
                 (
                     $row->TrangThaiMon === 'Hoan tat'
                         ? 'đã hoàn tất.'
-                        : 'đã gửi Bếp/Bar.'
+                        : 'thiếu nguyên liệu, đang chờ Kho xác nhận.'
                 );
 
             $row->DaDoc = in_array(
-                (int) $row->MaCTOrder,
+                (int) $row->MaTB,
                 (array) $read,
                 true
             );
@@ -306,7 +328,7 @@ class BepBarController extends Controller
 
         abort_unless(
             $this->itemsQuery($branch)
-                ->where('ct.MaCTOrder', $notificationId)
+                ->where($notificationId < 0 ? 'px.MaPX' : 'ct.MaCTOrder', abs($notificationId))
                 ->exists(),
             404,
             'Không tìm thấy thông báo ở cơ sở đang chọn.'

@@ -290,7 +290,7 @@ useResume(async () => {
           <tr v-for="t in paginatedTables" :key="t.MaBan">
             <td class="code-cell">#{{ t.MaBan }}</td><td><strong>{{ t.SoBan }}</strong></td><td>{{ t.TenKV }}</td><td>{{ t.SoCho }} khách</td>
             <td><span class="tag" :class="statusClass(t.TrangThai)">{{ statusLabel(t.TrangThai) }}</span></td>
-            <td><div class="actions"><button class="text-btn" @click="openEditTable(t)">Chỉnh sửa</button><button v-if="t.TrangThai !== 'Ngung su dung'" class="text-btn danger-text" @click="disableTable(t)">Ngừng sử dụng</button></div></td>
+            <td><div class="actions"><button :disabled="!!t.MaOrder || !!t.MaDatBan" class="text-btn" @click="openEditTable(t)">Chỉnh sửa</button><button v-if="t.TrangThai !== 'Ngung su dung'" class="text-btn danger-text" :disabled="!!t.MaOrder || !!t.MaDatBan" @click="disableTable(t)">Ngừng sử dụng</button></div></td>
           </tr>
         </tbody>
       </table>
@@ -317,7 +317,7 @@ useResume(async () => {
       <label>Số bàn <span>*</span><input v-model.trim="tableForm.SoBan" required maxlength="30" placeholder="Ví dụ: B01" /></label>
       <label>Khu vực <select v-model="tableForm.MaKV" required><option value="" disabled>Chọn khu vực</option><option v-for="a in activeAreas" :key="a.MaKV" :value="String(a.MaKV)">{{ a.TenKV }}</option></select></label>
       <label>Sức chứa (khách) <input v-model.number="tableForm.SoCho" type="number" min="1" max="1000" required /></label>
-      <label>Trạng thái <select v-model="tableForm.TrangThai"><option value="Trong">Trống</option><option value="Dang giu cho">Đang giữ chỗ</option><option value="Dang phuc vu">Đang phục vụ</option><option value="Ngung su dung">Ngừng sử dụng</option></select></label>
+      <label>Trạng thái <select v-model="tableForm.TrangThai"><option value="Trong">Trống</option><option value="Ngung su dung">Ngừng sử dụng</option></select></label>
       <div class="modal-actions"><button type="button" class="secondary-btn" @click="tableModal = false">Đóng</button><button class="primary-btn" type="submit" :disabled="saving">{{ saving ? 'Đang lưu...' : 'Lưu bàn' }}</button></div>
     </form>
   </div>

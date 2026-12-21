@@ -4,9 +4,10 @@ import PaginationBar from '../components/PaginationBar.vue'
 import { PAGE_SIZE, usePagedRows } from '../services/paging'
 import { submit, pending } from '../services/outbox'
 const props = defineProps({ user: {type: Object, required: true} })
+const can = uc => props.user.Quyen.includes('*') || props.user.Quyen.includes(uc)
 const ready = ref([])
 async function loadReady() {
-  if (!selectedBranch.value || !props.user.Quyen.includes('UC2.4')) return
+  if (!selectedBranch.value || !can('UC2.4')) return
   const {data} = await api.get('/service-notifications', { params: {MaCS: selectedBranch.value} })
   ready.value = data.filter(x => !x.DaDoc)
 }
@@ -33,9 +34,18 @@ const orders = ref([])
 const selectedBranch = ref('')
 const selectedTable = ref('')
 const selectableTables = computed(() => tables.value.filter(x => x.TrangThai !== 'Ngung su dung'))
+const held = computed(() => selectableTables.value.find(t => String(t.MaBan) === selectedTable.value)?.TrangThai === 'Dang giu cho')
 const { page: tablePage, rows: visibleTables } = usePagedRows(selectableTables)
 const { page: readyPage, rows: visibleReady } = usePagedRows(ready)
 watch(selectedTable, value => {
+  if (order.value && String(order.value.MaBan) !== value) {
+    if (order.value.local && order.value.ChiTiet.length && !confirm('Bỏ bản nháp chưa gửi để đổi bàn?')) {
+      selectedTable.value = String(order.value.MaBan)
+      return
+    }
+    order.value = null
+    selectedOrderId.value = null
+  }
   const index = selectableTables.value.findIndex(t => String(t.MaBan) === value)
   if (index >= 0) tablePage.value = Math.floor(index / PAGE_SIZE) + 1
 })
@@ -86,7 +96,7 @@ const categories = computed(() => {
 })
 const orderTotal = computed(() => Number(order.value?.TamTinh || 0))
 const orderCanEdit = computed(() => ['Dang mo', 'Da gui'].includes(order.value?.TrangThai))
-const orderCanAdd = computed(() => ['Dang mo', 'Da gui'].includes(order.value?.TrangThai))
+const orderCanAdd = computed(() => can('UC2.2') && ['Dang mo', 'Da gui'].includes(order.value?.TrangThai))
 
 function money(value) {
   return new Intl.NumberFormat('vi-VN').format(Number(value || 0)) + ' đ'
@@ -384,7 +394,7 @@ useResume(() => {
 
 <template>
   <div class="ui-view ui-view--orders">
-  <div v-for="item in visibleReady" :key="item.MaTB" class="alert success" role="status">
+  <div v-for="item in visibleReady" :key="item.MaTB" :class="['alert', item.ChoNguyenLieu ? 'error' : 'success']" role="status">
     {{ item.NoiDung }} <button class="text-btn" @click="markReady(item)">Đã đọc</button>
   </div>
   <PaginationBar v-if="ready.length > PAGE_SIZE" v-model:page="readyPage" :total="ready.length" />
@@ -398,8 +408,8 @@ useResume(() => {
   <section class="panel pos-filters">
     <div class="filter-field"><label>Cơ sở</label><select v-model="selectedBranch"><option v-for="b in branches" :key="b.MaCS" :value="String(b.MaCS)">{{ b.TenCS }}</option></select></div>
     <div class="filter-field"><label>Nhân viên lập order</label><select v-model="selectedEmployee"><option value="">Chọn nhân viên</option><option v-for="e in employees" :key="e.MaNV" :value="String(e.MaNV)">{{ e.HoTen }} · #{{ e.MaNV }}</option></select></div>
-    <div class="filter-field"><label>Bàn đang thao tác</label><select v-model="selectedTable"><option value="">Chọn bàn</option><option v-for="t in selectableTables" :key="t.MaBan" :value="String(t.MaBan)">{{ t.SoBan }} · {{ t.TenKV }}</option></select></div>
-    <div class="filter-field"><label>&nbsp;</label><button class="primary-btn" :disabled="saving || !selectedTable || !selectedEmployee" @click="createOrOpenOrder">＋ Mở order cho bàn</button></div>
+    <div class="filter-field"><label>Bàn đang thao tác</label><select v-model="selectedTable"><option value="">Chọn bàn</option><option v-for="t in selectableTables" :key="t.MaBan" :value="String(t.MaBan)">{{ t.SoBan }} · {{ t.TenKV }} · {{ tableStatusText(t.TrangThai) }}</option></select></div>
+    <div class="filter-field"><label>&nbsp;</label><button class="primary-btn" :disabled="saving || held || !can('UC2.2') || !selectedTable || !selectedEmployee" @click="createOrOpenOrder">{{ held ? 'Cần nhận khách ở Đặt bàn' : '＋ Mở order cho bàn' }}</button></div>
   </section>
   <div v-if="!employees.length && selectedBranch" class="alert error employee-warning">Cơ sở chưa có nhân viên phụ trách order. <button class="secondary-btn" @click="employeeModal = true">＋ Tạo nhân viên phụ trách</button></div>
 
@@ -408,7 +418,7 @@ useResume(() => {
     <div v-if="!tables.length" class="empty-state">Cơ sở chưa có bàn. Hãy tạo khu vực và bàn trước.</div>
     <div v-else class="pos-table-grid">
       <button v-for="t in visibleTables" :key="t.MaBan" class="pos-table-card" :class="[{ selected: selectedTable === String(t.MaBan) }, t.TrangThai === 'Dang phuc vu' ? 'serving' : t.TrangThai === 'Dang giu cho' ? 'reserved' : 'free']" @click="selectedTable = String(t.MaBan)">
-        <span class="pos-table-number">{{ t.SoBan }}</span><span class="pos-table-area">{{ t.TenKV }} · {{ t.SoCho }} chỗ</span><span class="pos-table-status">{{ tableStatusText(t.TrangThai) }}</span>
+        <span class="pos-table-number">{{ t.SoBan }}</span><span class="pos-table-area">{{ t.TenKV }} · {{ t.SoCho }} chỗ</span><span class="pos-table-status">{{ tableStatusText(t.TrangThai) }}{{ t.MaDatBan ? " · Phiếu #" + t.MaDatBan : "" }}</span>
       </button>
     </div>
     <PaginationBar v-if="selectableTables.length > PAGE_SIZE" v-model:page="tablePage" :total="selectableTables.length" />
@@ -434,14 +444,14 @@ useResume(() => {
         <div class="order-meta"><span>Nhân viên: <strong>{{ order.NhanVienPhuTrach }}</strong></span><span>Thời gian: <strong>{{ dateText(order.ThoiGianTao) }}</strong></span></div>
         <div class="order-lines">
           <article v-for="d in order.ChiTiet" :key="d.MaCTOrder" class="order-line" :class="{ cancelled: d.TrangThaiMon === 'Da huy' }">
-            <div class="order-line-main"><strong>{{ d.TenMon }}</strong><small>#{{ d.MaMon }} · {{ d.TenDM }} · {{ d.NoiCheBien === 'Bep' ? 'Bếp' : 'Quầy pha chế' }}</small><small v-if="d.GhiChu">Ghi chú: {{ d.GhiChu }}</small><small v-if="d.TrangThaiMon === 'Da huy'" class="line-cancelled">Đã hủy</small></div>
+            <div class="order-line-main"><strong>{{ d.TenMon }}</strong><small>#{{ d.MaMon }} · {{ d.TenDM }} · {{ d.NoiCheBien === 'Bep' ? 'Bếp' : 'Quầy pha chế' }}</small><small v-if="(d.ChuaGui || order.local) && d.TrangThaiMon !== 'Da huy'">Nháp · chưa gửi</small><small v-if="d.GhiChu">Ghi chú: {{ d.GhiChu }}</small><small v-if="d.TrangThaiMon === 'Da huy'" class="line-cancelled">Đã hủy</small></div>
             <div v-if="canChangeLine(d)" class="order-line-qty"><button @click="changeLine(d,-1)">−</button><strong>{{ d.SoLuong }}</strong><button @click="changeLine(d,1)">＋</button></div><div v-else class="order-line-qty"><strong>{{ d.SoLuong }}</strong></div>
             <div class="order-line-price">{{ money(d.ThanhTien) }}<button v-if="canChangeLine(d)" class="text-btn danger-text" @click="cancelLine(d)">Hủy món</button></div>
           </article>
           <div v-if="!order.ChiTiet.length" class="empty-state">Order chưa có món. Chọn món từ danh sách bên trái.</div>
         </div>
         <div class="order-total"><span>Tạm tính</span><strong>{{ money(orderTotal) }}</strong></div>
-        <div v-if="orderCanEdit" class="order-actions"><button v-if="order.TrangThai === 'Dang mo'" class="secondary-btn danger-outline" @click="cancelOrder">Hủy order nháp</button><button class="primary-btn" :disabled="saving || !order.ChiTiet.some(x => x.TrangThaiMon !== 'Da huy')" @click="sendOrder">{{ saving ? 'Đang gửi...' : order.TrangThai === 'Da gui' ? 'Gửi món bổ sung →' : 'Gửi Bếp / Bar →' }}</button></div>
+        <div v-if="orderCanEdit" class="order-actions"><button v-if="order.TrangThai === 'Dang mo'" class="secondary-btn danger-outline" @click="cancelOrder">Hủy order nháp</button><button class="primary-btn" :disabled="saving || !(can('UC2.2') || can('UC2.4')) || !order.ChiTiet.some(x => (x.ChuaGui || order.local) && x.TrangThaiMon !== 'Da huy')" @click="sendOrder">{{ saving ? 'Đang gửi...' : order.TrangThai === 'Da gui' ? 'Gửi món bổ sung →' : 'Gửi Bếp / Bar →' }}</button></div>
         <div v-else class="sent-note">Order đã gửi. Bạn có thể thêm món gọi thêm; món mới được ghi nhận riêng để Bếp/Bar tiếp nhận.</div>
       </template>
     </section>

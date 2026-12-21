@@ -138,6 +138,8 @@ Route::put(
 // ĐỢT 4: KHO - NGUYÊN LIỆU - MUA HÀNG
 // ==========================================
 
+Route::get('/inventory/director-summary', [InventoryController::class, 'directorSummary'])
+    ->middleware('uc:UC4.7')->middleware('business:Ban giam doc');
 Route::get('/inventory/dashboard', [InventoryController::class, 'dashboard'])->middleware('uc:UC4.1');
 Route::get('/inventory/stock', [InventoryController::class, 'stock'])->middleware('uc:UC4.1');
 

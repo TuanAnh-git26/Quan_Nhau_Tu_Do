@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\DiningState;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -36,7 +37,10 @@ class MenuCategoryController extends Controller
             'MoTa' => ['nullable', 'string'],
             'TrangThai' => ['required', Rule::in(['Dang hoat dong', 'Ngung hoat dong'])],
         ]);
-        DB::table('DANH_MUC_MON')->where('MaDM', $id)->update($data);
+        DB::transaction(function () use ($id, $data) {
+            DiningState::preserveDepartment('d.MaDM', $id);
+            DB::table('DANH_MUC_MON')->where('MaDM', $id)->update($data);
+        }, 3);
         return response()->json(DB::table('DANH_MUC_MON')->where('MaDM', $id)->first());
     }
 

@@ -37,6 +37,7 @@ function emptyForm() {
     DonViTinh: 'Đĩa',
     MaDM: '',
     TrangThai: 'Dang ban',
+    TrangThaiBan: 'Dang ban',
     MaCS: '',
     DonGia: 0
   }
@@ -70,7 +71,7 @@ const filteredItems = computed(() =>
 
 const activeCount = computed(() =>
   items.value.filter(
-    item => item.TrangThai === 'Dang ban'
+    item => item.CoTheBan
   ).length
 )
 
@@ -236,8 +237,9 @@ function openEdit(item) {
     DonViTinh: item.DonViTinh,
     MaDM: item.MaDM,
     TrangThai: item.TrangThai,
+    TrangThaiBan: item.TrangThaiBan ?? 'Ngung ban',
     MaCS: selectedBranch.value,
-    DonGia: Number(item.DonGia ?? 0)
+    DonGia: item.DonGia == null ? '' : Number(item.DonGia)
   }
 
   error.value = ''
@@ -261,6 +263,7 @@ async function saveItem() {
     return
   }
 
+  if (form.value.TrangThai === 'Ngung ban' && !confirm('Ngừng món trên toàn hệ thống? Tất cả cơ sở sẽ không thể gọi món này.')) return
   saving.value = true
   error.value = ''
   success.value = ''
@@ -268,6 +271,7 @@ async function saveItem() {
   try {
     const payload = {
       ...form.value,
+      TrangThaiBan: form.value.TrangThai === 'Ngung ban' ? 'Ngung ban' : form.value.TrangThaiBan,
       TenMon: form.value.TenMon.trim(),
       DonViTinh: form.value.DonViTinh.trim(),
       MaDM: Number(form.value.MaDM),
@@ -315,7 +319,7 @@ async function saveItem() {
 
 async function stopSelling(item) {
   const confirmed = confirm(
-    `Bạn có chắc muốn ngừng phục vụ món "${item.TenMon}"? Dữ liệu món vẫn được lưu trong hệ thống.`
+    `Bạn có chắc muốn ngừng phục vụ tại cơ sở đang chọn cho món "${item.TenMon}"? Dữ liệu món vẫn được lưu trong hệ thống.`
   )
 
   if (!confirmed) return
@@ -324,10 +328,12 @@ async function stopSelling(item) {
   success.value = ''
 
   try {
-    await api.delete(`/menu-items/${item.MaMon}`)
+    await api.put(`/menu-items/${item.MaMon}/branch-status`, {
+      MaCS: Number(selectedBranch.value), TrangThaiBan: 'Ngung ban'
+    })
 
     success.value =
-      'Đã chuyển món sang trạng thái ngừng phục vụ.'
+      'Đã chuyển món sang trạng thái ngừng phục vụ tại cơ sở này.'
 
     await loadItems()
 
@@ -607,9 +613,9 @@ useResume(() => {
             <td>
               <span
                 class="tag"
-                :class="item.TrangThai === 'Dang ban' ? 'done' : 'off'"
+                :class="item.CoTheBan ? 'done' : 'off'"
               >
-                {{ statusLabel(item.TrangThai) }}
+                {{ statusLabel(item.CoTheBan ? 'Dang ban' : 'Ngung ban') }}
               </span>
             </td>
 
@@ -623,11 +629,11 @@ useResume(() => {
                 </button>
 
                 <button
-                  v-if="item.TrangThai === 'Dang ban'"
+                  v-if="item.CoTheBan"
                   class="text-btn danger-text"
                   @click="stopSelling(item)"
                 >
-                  Ngừng phục vụ
+                  Ngừng tại cơ sở này
                 </button>
               </div>
             </td>
@@ -728,7 +734,7 @@ useResume(() => {
         <label>
           Cơ sở áp dụng <span>*</span>
 
-          <select v-model="form.MaCS" required>
+          <select v-model="form.MaCS" disabled required>
             <option
               v-for="branch in branches"
               :key="branch.MaCS"
@@ -753,8 +759,14 @@ useResume(() => {
       </div>
 
       <label>
-        Tình trạng phục vụ
-
+        Tại cơ sở đang chọn
+        <select v-model="form.TrangThaiBan" :disabled="form.TrangThai === 'Ngung ban'">
+          <option value="Dang ban">Đang phục vụ</option>
+          <option value="Ngung ban">Ngừng phục vụ</option>
+        </select>
+      </label>
+      <label>
+        Toàn hệ thống
         <select v-model="form.TrangThai">
           <option value="Dang ban">Đang phục vụ</option>
           <option value="Ngung ban">Ngừng phục vụ</option>

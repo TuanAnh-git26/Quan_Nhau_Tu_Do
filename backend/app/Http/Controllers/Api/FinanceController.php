@@ -165,7 +165,7 @@ class FinanceController extends Controller
     {
         $d = $request->validate(['MaCS' => 'required|integer|exists:CO_SO,MaCS']);
         return $this->page($request, DB::table('KE_HOACH_NGAN_SACH')
-            ->where('MaCS', $d['MaCS'])->orderByDesc('MaKHNS'));
+            ->where('MaCS', $d['MaCS'])->when($request->input('TrangThai') === 'Cho duyet', fn ($q) => $q->where('TrangThai','Cho duyet'))->orderByDesc('MaKHNS'));
     }
 
     public function storeBudget(Request $request)
@@ -235,17 +235,21 @@ class FinanceController extends Controller
             ->join('PHIEU_ORDER as po', 'po.MaOrder', '=', 'od.MaOrder')
             ->join('BAN as b', 'b.MaBan', '=', 'po.MaBan')
             ->join('KHU_VUC as kv', 'kv.MaKV', '=', 'b.MaKV')
-            ->where('kv.MaCS', $branch)
+            ->whereRaw('COALESCE(po.MaCSLap, kv.MaCS) = ?', [$branch])
             ->where('tt.TrangThaiGD', 'Thanh cong')
             ->whereDate('tt.ThoiGian', '>=', $d['from'])->whereDate('tt.ThoiGian', '<=', $d['to'])
             ->distinct()->pluck('tt.MaTT');
-        $totalCollected = $payments->isEmpty() ? 0 : (float)DB::table('THANH_TOAN')->whereIn('MaTT', $payments)->sum('SoTien');
+        $daily = DB::table('THANH_TOAN')->whereIn('MaTT', $payments)
+            ->selectRaw('DATE(ThoiGian) as Ngay, SUM(SoTien) as Tong')
+            ->groupByRaw('DATE(ThoiGian)')->orderBy('Ngay')->get();
+        $totalCollected = (float) $daily->sum('Tong');
         $vouchers = DB::table('PHIEU_THU_CHI')->where('MaCS', $branch)->where('TrangThai', 'Da duyet')
             ->whereDate('NgayLap', '>=', $d['from'])->whereDate('NgayLap', '<=', $d['to']);
         $otherIncome = (float)(clone $vouchers)->where('Loai', 'Thu')->sum('SoTien');
         $otherExpense = (float)(clone $vouchers)->where('Loai', 'Chi')->sum('SoTien');
         return response()->json([
             'DoanhThuThanhToan' => $totalCollected,
+            'TheoNgay' => $daily,
             'ThuKhac' => $otherIncome,
             'ChiKhac' => $otherExpense,
             'TongThu' => $totalCollected + $otherIncome,

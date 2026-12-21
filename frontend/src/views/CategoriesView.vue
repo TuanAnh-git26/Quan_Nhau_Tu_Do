@@ -192,6 +192,11 @@ async function save() {
     return
   }
 
+  const original = categories.value.find(x => x.MaDM === editingId.value)
+  if (original && original.NoiCheBien !== form.value.NoiCheBien &&
+      !confirm('Đổi nơi chế biến cho các món gửi từ bây giờ? Phiếu đã gửi vẫn ở bộ phận cũ.')) return
+  if (original && original.TrangThai !== form.value.TrangThai && form.value.TrangThai !== 'Dang hoat dong' &&
+      !confirm('Ngừng danh mục sẽ ngừng nhận món thuộc danh mục này ở mọi cơ sở. Tiếp tục?')) return
   saving.value = true
   error.value = ''
   success.value = ''
@@ -244,7 +249,7 @@ async function save() {
 
 async function disable(item) {
   const confirmed = confirm(
-    `Bạn có chắc muốn ngừng hoạt động danh mục "${item.TenDM}"?`
+    `Bạn có chắc muốn ngừng danh mục "${item.TenDM}" tại mọi cơ sở? Các món trong danh mục sẽ không nhận đơn mới.`
   )
 
   if (!confirmed) return

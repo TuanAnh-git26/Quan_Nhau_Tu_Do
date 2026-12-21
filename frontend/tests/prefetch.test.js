@@ -23,7 +23,7 @@ test('a bar worker only warms the bar board, without staff or financial requests
   const plan = openingReads({ Quyen: ['UC3.1'], TenVaiTro: 'Bar' }, branches)
   assert.deepEqual(Object.keys(plan), ['bep-bar'])
   assert.deepEqual(plan['bep-bar'], [{
-    url: '/bep-bar/orders', params: { MaCS: '1', BoPhan: 'Bar', page: 1, per_page: 10 },
+    url: '/bep-bar/orders', params: { MaCS: '1', BoPhan: 'Bar', board: 1 },
   }])
   assert.deepEqual(openingReads({ Quyen: ['UC8.2'] }, branches), {})
 })

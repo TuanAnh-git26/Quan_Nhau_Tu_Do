@@ -108,7 +108,14 @@ async function loadBranchData(opening = false) {
   employees.value = Array.isArray(emp.data) ? emp.data : []
   reservations.value = Array.isArray(list.data) ? list.data : []
 }
+const area = ref('')
+const areas = computed(() => [...new Set(availableTables.value.map(t => t.TenKV))])
+const choices = computed(() => availableTables.value.filter(t => !area.value || t.TenKV === area.value))
+const capacity = computed(() => selectedTableRows.value.reduce((sum, x) => sum + Number(x.SoCho), 0))
+let lookup = 0
 async function loadAvailableTables() {
+  const id = ++lookup
+  availableTables.value = []
   if (!form.value.MaCS || !form.value.ThoiGianDen || !form.value.ThoiGianKetThucDuKien || !form.value.SoNguoi) {
     availableTables.value = []
     return
@@ -123,24 +130,28 @@ async function loadAvailableTables() {
         ...(editingId.value ? { MaDatBan: editingId.value } : {})
       }
     })
+    if (id !== lookup) return
     availableTables.value = Array.isArray(data) ? data : []
+    if (!areas.value.includes(area.value)) area.value = ''
     const valid = new Set(availableTables.value.map(x => String(x.MaBan)))
     form.value.MaBan = form.value.MaBan.filter(id => valid.has(String(id)))
   } catch (e) {
+    if (id !== lookup) return
     availableTables.value = []
     error.value = readError(e, 'Không thể kiểm tra bàn còn trống.')
   }
 }
 function openCreate() {
+  area.value = ''
   editingId.value = null
   form.value = defaultForm()
   form.value.MaCS = selectedBranch.value
   modalOpen.value = true
   error.value = ''
   success.value = ''
-  loadAvailableTables()
 }
-async function openEdit(item) {
+function openEdit(item) {
+  area.value = ''
   editingId.value = item.MaDatBan
   form.value = {
     HoTen: item.HoTen || '', SDT: item.SDT || '', MaCS: selectedBranch.value,
@@ -151,7 +162,6 @@ async function openEdit(item) {
   }
   modalOpen.value = true
   error.value = ''
-  await loadAvailableTables()
 }
 async function saveReservation() {
   if (!form.value.MaBan.length) {
@@ -206,7 +216,7 @@ watch(selectedBranch, async (_, previous) => {
   if (!selectedBranch.value) return
   try { await loadBranchData() } catch (e) { error.value = readError(e, 'Không thể tải dữ liệu cơ sở.') }
 })
-watch(() => [form.value.MaCS, form.value.ThoiGianDen, form.value.ThoiGianKetThucDuKien, form.value.SoNguoi], () => {
+watch(() => [modalOpen.value, form.value.MaCS, form.value.ThoiGianDen, form.value.ThoiGianKetThucDuKien, form.value.SoNguoi], () => {
   if (modalOpen.value) loadAvailableTables()
 })
 watch([search, statusFilter], () => { currentPage.value = 1 })
@@ -264,7 +274,7 @@ useResume(async () => {
             <td>{{ item.SoNguoi }} người</td><td>{{ item.DanhSachBanText || '—' }}<small class="sub-cell">{{ item.DanhSachKhuVucText || '' }}</small></td>
             <td>{{ item.NhanVienPhuTrach || 'Chưa phân công' }}</td>
             <td><span class="tag" :class="statusClass(item.TrangThai)">{{ statusLabel(item.TrangThai) }}</span></td>
-            <td><div class="actions"><button v-if="!['Da huy','Hoan tat'].includes(item.TrangThai)" class="text-btn" @click="openEdit(item)">Sửa</button><button v-if="item.TrangThai === 'Cho xac nhan'" class="text-btn" @click="changeStatus(item, 'Da xac nhan')">Xác nhận</button><button v-if="item.TrangThai === 'Da xac nhan'" class="text-btn" @click="changeStatus(item, 'Khach da den')">Khách đến</button><button v-if="item.TrangThai === 'Khach da den'" class="text-btn" @click="changeStatus(item, 'Hoan tat')">Hoàn tất</button><button v-if="!['Da huy','Hoan tat'].includes(item.TrangThai)" class="text-btn danger-text" @click="cancelReservation(item)">Hủy</button></div></td>
+            <td><div class="actions"><button v-if="['Cho xac nhan','Da xac nhan'].includes(item.TrangThai)" class="text-btn" @click="openEdit(item)">Sửa</button><button v-if="item.TrangThai === 'Cho xac nhan'" class="text-btn" @click="changeStatus(item, 'Da xac nhan')">Xác nhận</button><button v-if="item.TrangThai === 'Da xac nhan'" class="text-btn" @click="changeStatus(item, 'Khach da den')">Khách đến</button><button v-if="item.TrangThai === 'Khach da den'" class="text-btn" @click="changeStatus(item, 'Hoan tat')">Hoàn tất</button><button v-if="['Cho xac nhan','Da xac nhan'].includes(item.TrangThai)" class="text-btn danger-text" @click="cancelReservation(item)">Hủy</button></div></td>
           </tr>
         </tbody>
       </table>
@@ -277,7 +287,7 @@ useResume(async () => {
       <div class="modal-heading"><div><p class="eyebrow">ĐẶT CHỖ NHÀ HÀNG</p><h2>{{ editingId ? `Cập nhật phiếu #${editingId}` : 'Tạo phiếu đặt bàn' }}</h2></div><button type="button" class="close-btn" @click="modalOpen = false">×</button></div>
       <div class="reservation-form-grid">
         <label>Họ tên khách <span>*</span><input v-model.trim="form.HoTen" required maxlength="150" placeholder="Nhập tên khách hàng" /></label>
-        <label>Số điện thoại<input v-model.trim="form.SDT" maxlength="20" placeholder="Số điện thoại liên hệ" /></label>
+        <label>Số điện thoại *<input required type="tel" v-model.trim="form.SDT" maxlength="20" placeholder="Số điện thoại liên hệ" /></label>
         <label>Cơ sở<select v-model="form.MaCS" required><option v-for="b in branches" :key="b.MaCS" :value="String(b.MaCS)">{{ b.TenCS }}</option></select></label>
         <label>Nhân viên phụ trách<select v-model="form.MaNV"><option value="">Chưa phân công</option><option v-for="e in employees" :key="e.MaNV" :value="String(e.MaNV)">{{ e.HoTen }}</option></select></label>
         <label>Thời gian khách đến <span>*</span><input v-model="form.ThoiGianDen" @change="suggestEnd" type="datetime-local" required /></label>
@@ -286,18 +296,22 @@ useResume(async () => {
         <label>Yêu cầu đặc biệt<input v-model.trim="form.YeuCauDacBiet" maxlength="2000" placeholder="Ví dụ: ghế trẻ em, ăn chay..." /></label>
       </div>
       <div class="available-table-picker">
-        <div class="picker-heading"><div><strong>Chọn bàn còn trống</strong><small>Danh sách được kiểm tra theo thời gian và số lượng khách.</small></div><span>{{ availableTables.length }} bàn phù hợp</span></div>
+        <div class="picker-heading"><div><strong>Chọn bàn còn trống</strong><small>Có thể ghép nhiều bàn. Nhận khách trong khung giờ đã đặt.</small></div><span>{{ choices.length }} bàn phù hợp</span></div>
+        <select v-model="area" aria-label="Lọc khu vực">
+          <option value="">Tất cả khu vực</option>
+          <option v-for="name in areas" :key="name">{{ name }}</option>
+        </select>
         <div v-if="!availableTables.length" class="empty-state compact-empty">Không tìm thấy bàn phù hợp. Hãy đổi giờ, số khách hoặc cơ sở.</div>
         <div v-else class="available-table-grid">
-          <label v-for="t in availableTables" :key="t.MaBan" class="available-table-option" :class="{ chosen: form.MaBan.map(String).includes(String(t.MaBan)) }">
+          <label v-for="t in choices" :key="t.MaBan" class="available-table-option" :class="{ chosen: form.MaBan.map(String).includes(String(t.MaBan)) }">
             <input v-model="form.MaBan" type="checkbox" :value="t.MaBan" />
             <span><strong>{{ t.SoBan }}</strong><small>{{ t.TenKV }} · {{ t.SoCho }} chỗ</small></span>
           </label>
         </div>
-        <div class="selected-table-summary">Đã chọn {{ form.MaBan.length }} bàn · Tổng sức chứa {{ selectedTableRows.reduce((sum, x) => sum + Number(x.SoCho), 0) }} khách</div>
+        <div class="selected-table-summary">Đã chọn {{ form.MaBan.length }} bàn · Tổng sức chứa {{ capacity }} khách</div>
       </div>
       <label>Ghi chú nội bộ<textarea v-model.trim="form.GhiChu" rows="2" maxlength="2000" placeholder="Ghi chú cho nhân viên tiếp nhận..."></textarea></label>
-      <div class="modal-actions"><button type="button" class="secondary-btn" @click="modalOpen = false">Đóng</button><button type="submit" class="primary-btn" :disabled="saving || !form.MaBan.length">{{ saving ? 'Đang lưu...' : 'Lưu phiếu đặt bàn' }}</button></div>
+      <div class="modal-actions"><button type="button" class="secondary-btn" @click="modalOpen = false">Đóng</button><button type="submit" class="primary-btn" :disabled="saving || !form.MaBan.length || capacity < form.SoNguoi">{{ saving ? 'Đang lưu...' : 'Lưu phiếu đặt bàn' }}</button></div>
     </form>
   </div>
 

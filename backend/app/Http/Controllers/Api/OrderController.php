@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\DiningState;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -113,7 +114,7 @@ class OrderController extends Controller
                 ->join('KHU_VUC as kv', 'kv.MaKV', '=', 'b.MaKV')
                 ->where('b.MaBan', $data['MaBan'])
                 ->lockForUpdate()
-                ->first(['b.MaBan', 'b.TrangThai', 'kv.MaCS']);
+                ->first(['b.MaBan', 'b.TrangThai', 'kv.MaCS', 'kv.TrangThai as AreaStatus']);
 
             if (!$table || $table->TrangThai === 'Ngung su dung') {
                 throw ValidationException::withMessages(['MaBan' => 'Bàn không tồn tại hoặc đã ngừng sử dụng.']);
@@ -132,7 +133,14 @@ class OrderController extends Controller
                 return ['MaOrder' => $existing->MaOrder, 'DaTonTai' => true];
             }
 
+            $booking = DiningState::current([$table->MaBan])->lockForUpdate()->first();
+            if ($table->AreaStatus !== 'Dang hoat dong' || $table->TrangThai === 'Dang giu cho' ||
+                ($booking && $booking->TrangThai !== 'Khach da den')) {
+                throw ValidationException::withMessages(['MaBan' => 'Khu vực ngừng hoạt động hoặc bàn đang giữ chỗ. Hãy đối chiếu phiếu và nhận khách trước.']);
+            }
             $id = DB::table('PHIEU_ORDER')->insertGetId([
+                'MaCSLap' => $table->MaCS,
+                'MaDatBan' => $booking?->MaDatBan,
                 'MaBan' => $data['MaBan'],
                 'MaNV' => $data['MaNV'],
                 'ThoiGianTao' => now(),
@@ -166,7 +174,7 @@ class OrderController extends Controller
             ->where('ct.MaOrder', $id)
             ->orderBy('ct.MaCTOrder')
             ->get([
-                'ct.MaCTOrder', 'ct.MaMon', 'm.TenMon', 'dm.TenDM', 'dm.NoiCheBien',
+                'ct.MaCTOrder', 'ct.MaMon', 'm.TenMon', 'dm.TenDM', 'ct.ChuaGui', DB::raw('COALESCE(ct.NoiNhan, dm.NoiCheBien) as NoiCheBien'),
                 'ct.SoLuong', 'ct.DonGia', 'ct.GhiChu', 'ct.TrangThaiMon',
                 'ct.ThoiGianNhan', 'ct.ThoiGianBatDauCheBien', 'ct.ThoiGianHoanTat',
                 DB::raw('(ct.SoLuong * ct.DonGia) as ThanhTien')
@@ -226,6 +234,7 @@ class OrderController extends Controller
                 'DonGia' => $menuItem->DonGia,
                 'GhiChu' => $data['GhiChu'] ?? null,
                 'TrangThaiMon' => 'Cho che bien',
+                'ChuaGui' => true,
                 'ThoiGianNhan' => null,
                 'MaYeuCau' => $data['MaYeuCau'] ?? null,
             ];
@@ -315,6 +324,8 @@ class OrderController extends Controller
                     'MaNVDuyet' => $managerId,
                 ]);
 
+            DB::table('PHIEU_XUAT_KHO')->where('MaCTOrder', $detailId)
+                ->where('TrangThai', 'Cho xac nhan')->update(['TrangThai' => 'Da huy']);
             $this->writeLog(
                 'Huy mon', 'CHI_TIET_ORDER',
                 "Hủy món #{$line->MaMon} (chi tiết #{$detailId}), order #{$id}; "
@@ -434,7 +445,6 @@ class OrderController extends Controller
                 ]);
             }
 
-            if ($order->TrangThai === 'Da gui') return;
             $hasItems = DB::table('CHI_TIET_ORDER')->where('MaOrder', $id)
                 ->where('TrangThaiMon', '<>', 'Da huy')->exists();
             if (!$hasItems) {
@@ -443,12 +453,31 @@ class OrderController extends Controller
                 ]);
             }
 
-            DB::table('PHIEU_ORDER')->where('MaOrder', $id)->update([
-                'TrangThai' => 'Da gui',
-            ]);
-            $sentLines = DB::table('CHI_TIET_ORDER')->where('MaOrder', $id)
-                ->where('TrangThaiMon', '<>', 'Da huy')
-                ->count();
+            $drafts = DB::table('CHI_TIET_ORDER as ct')
+                ->join('MON as m', 'm.MaMon', '=', 'ct.MaMon')
+                ->join('DANH_MUC_MON as dm', 'dm.MaDM', '=', 'm.MaDM')
+                ->where('ct.MaOrder', $id)->where('ct.TrangThaiMon', '<>', 'Da huy')
+                ->where('ct.ChuaGui', true)->lockForUpdate()
+                ->get(['ct.MaCTOrder','ct.MaMon','ct.DonGia','dm.NoiCheBien','dm.TrangThai as DanhMuc','m.TrangThai']);
+            $sentLines = $drafts->count();
+            if (!$sentLines && $order->TrangThai === 'Da gui') return;
+            $branch = $order->MaCSLap ?? DB::table('BAN as b')->join('KHU_VUC as k','k.MaKV','=','b.MaKV')
+                ->where('b.MaBan', $order->MaBan)->value('k.MaCS');
+            $prices = DB::table('GIA_MON_CO_SO')->whereIn('MaMon', $drafts->pluck('MaMon'))
+                ->where('MaCS', $branch)->where('TrangThaiBan', 'Dang ban')
+                ->lockForUpdate()->get()->keyBy('MaMon');
+            foreach ($drafts as $draft) {
+                $price = $prices->get($draft->MaMon);
+                if (!$price || $draft->TrangThai !== 'Dang ban' || $draft->DanhMuc !== 'Dang hoat dong'
+                    || (float) $draft->DonGia !== (float) $price->DonGia) {
+                    throw ValidationException::withMessages(['ChiTiet' => "Món #$draft->MaMon đã đổi giá hoặc ngừng bán. Hãy bỏ dòng nháp và chọn lại."]);
+                }
+            }
+            foreach ($drafts->groupBy('NoiCheBien') as $department => $tickets) {
+                DB::table('CHI_TIET_ORDER')->whereIn('MaCTOrder', $tickets->pluck('MaCTOrder'))
+                    ->update(['ChuaGui' => false, 'NoiNhan' => $department]);
+            }
+            DB::table('PHIEU_ORDER')->where('MaOrder', $id)->update(['TrangThai' => 'Da gui']);
 
             // Chỉ ghi ThoiGianNhan khi nhân viên Bếp/Bar thực sự bấm "Đã nhận".
             $this->writeLog('Gui order', 'PHIEU_ORDER',
@@ -475,7 +504,7 @@ class OrderController extends Controller
                 ->update(['TrangThaiMon' => 'Da huy']);
             DB::table('PHIEU_ORDER')->where('MaOrder', $id)
                 ->update(['TrangThai' => 'Da huy']);
-            DB::table('BAN')->where('MaBan', $order->MaBan)
+            if (!$order->MaDatBan) DB::table('BAN')->where('MaBan', $order->MaBan)
                 ->where('TrangThai', 'Dang phuc vu')
                 ->update(['TrangThai' => 'Trong']);
 

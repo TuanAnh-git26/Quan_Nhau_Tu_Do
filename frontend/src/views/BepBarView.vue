@@ -14,8 +14,10 @@ const items = ref([])
 const notifications = ref([])
 const search = ref('')
 const selectedStatus = ref('')
-const page = ref(1)
-const total = ref(0)
+const departments = ref({})
+const shortage = ref('')
+const candidates = computed(() => items.value.filter(x => !x.ChoNguyenLieu && x.TrangThaiMon !== 'Hoan tat'))
+watch([selectedBranch, department], () => { shortage.value = '' })
 const perPage = PAGE_SIZE
 const loading = ref(false)
 const refreshing = ref(false)
@@ -33,10 +35,13 @@ async function submitRequest() {
   requesting.value = true
   try {
     const { data } = await api.post('/bep-bar/issue-requests', {
+      MaCTOrder: shortage.value || null,
       items: [{ MaNL: Number(ingredient.value), SoLuongXuat: amount.value }]
     })
     success.value = 'Đã gửi đề nghị #' + data.MaPX + ' tới Kho.'
     ingredient.value = ''
+    shortage.value = ''
+    await loadItems(true)
   } catch (e) { error.value = readError(e, 'Không gửi được đề nghị.') }
   finally { requesting.value = false }
 }
@@ -45,7 +50,6 @@ let requestId = 0
 let searchTimer
 const { page: noticePage, rows: visibleNotices } = usePagedRows(notifications)
 watch(search, () => {
-  page.value = 1
   clearTimeout(searchTimer)
   searchTimer = setTimeout(() => loadItems(), 200)
 })
@@ -93,7 +97,8 @@ function actionLabel(item) {
 function applyBoard(boardResponse) {
   counts.value = boardResponse.data?.counts
   items.value = Array.isArray(boardResponse.data) ? boardResponse.data : (boardResponse.data?.data || [])
-  total.value = Number(boardResponse.data?.total ?? items.value.length)
+  if (!candidates.value.some(x => x.MaCTOrder === shortage.value)) shortage.value = ''
+  departments.value = boardResponse.data?.departments || {}
 }
 
 async function loadItems(silent = false, opening = false) {
@@ -110,7 +115,7 @@ async function loadItems(silent = false, opening = false) {
   try {
     const params = {
       MaCS: selectedBranch.value, BoPhan: department.value, q: search.value.trim() || undefined,
-      TrangThaiMon: selectedStatus.value || undefined, page: page.value, per_page: perPage,
+      TrangThaiMon: selectedStatus.value || undefined, board: 1,
     }
     if (opening) {
       const saved = api.peek('/bep-bar/orders', params)
@@ -124,14 +129,9 @@ async function loadItems(silent = false, opening = false) {
       canReadNotices ? api.get('/service-notifications', { params: { MaCS: selectedBranch.value } }) : { data: [] }
     ])
     if (id !== requestId) return
-    if (page.value > (boardResponse.data?.last_page ?? page.value)) {
-      page.value = Math.max(1, boardResponse.data.last_page)
-      return loadItems()
-    }
     applyBoard(boardResponse)
     notifications.value = Array.isArray(notificationResponse.data) ? notificationResponse.data : []
     lastUpdated.value = new Date()
-    if (error.value && silent) error.value = ''
   } catch (e) {
     if (id !== requestId) return
     if (opening || !silent || !items.value.length) error.value = readError(e, 'Không thể tải danh sách món của Bếp/Bar.')
@@ -174,7 +174,6 @@ async function changeDepartment(value) {
   department.value = value
   search.value = ''
   selectedStatus.value = ''
-  page.value = 1
   success.value = ''
   await loadItems()
 }
@@ -229,6 +228,10 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
     <div class="flex flex-wrap items-center gap-3 print:hidden">
       <button class="secondary-btn" @click="printTickets">In phiếu đang hiển thị</button>
       <form v-if="ingredients.length" class="flex flex-wrap items-center gap-2" @submit.prevent="submitRequest">
+        <select v-model="shortage" aria-label="Món thiếu nguyên liệu">
+          <option value="">Xuất chung cho bộ phận</option>
+          <option v-for="x in candidates" :key="x.MaCTOrder" :value="x.MaCTOrder">{{ x.SoBan }} · {{ x.TenMon }} #{{ x.MaCTOrder }}</option>
+        </select>
         <select required v-model="ingredient" aria-label="Nguyên liệu">
           <option value="">Chọn nguyên liệu</option>
           <option v-for="x in ingredients" :key="x.MaNL" :value="x.MaNL">{{ x.TenNL }} ({{ x.DonViTinh }})</option>
@@ -246,7 +249,7 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
       <div class="kitchen-heading-actions">
         <label class="branch-field">
           <span>Cơ sở</span>
-          <select v-model="selectedBranch" @change="page = 1; noticePage = 1; loadItems()">
+          <select v-model="selectedBranch" @change="noticePage = 1; loadItems()">
             <option v-for="branch in branches" :key="branch.MaCS" :value="String(branch.MaCS)">
               {{ branch.TenCS }}
             </option>
@@ -263,12 +266,12 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
       <button v-if="props.user.TenVaiTro !== 'Bar'" :class="{ active: department === 'Bep' }" @click="changeDepartment('Bep')">
         <span class="department-icon">♨</span>
         Bếp
-        <span class="department-count">{{ pendingCount + cookingCount }}</span>
+        <span class="department-count">{{ departments.Bep || 0 }}</span>
       </button>
       <button v-if="props.user.TenVaiTro !== 'Bep'" :class="{ active: department === 'Bar' }" @click="changeDepartment('Bar')">
         <span class="department-icon">◈</span>
         Bar
-        <span class="department-count">{{ pendingCount + cookingCount }}</span>
+        <span class="department-count">{{ departments.Bar || 0 }}</span>
       </button>
     </div>
 
@@ -283,7 +286,7 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
       </div>
       <div class="kitchen-stat">
         <span class="stat-icon stat-complete">✓</span>
-        <div><strong>{{ completedCount }}</strong><small>Hoàn tất hôm nay</small></div>
+        <div><strong>{{ completedCount }}</strong><small>{{ selectedStatus ? 'Hoàn tất' : 'Hoàn tất hôm nay' }}</small></div>
       </div>
       <div class="kitchen-stat kitchen-refresh-stat">
         <span class="live-dot"></span>
@@ -303,7 +306,7 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
         <span v-if="lastUpdated">Cập nhật {{ lastUpdated.toLocaleTimeString('vi-VN') }}</span>
       </div>
       <div class="kitchen-filters">
-        <select v-model="selectedStatus" aria-label="Lọc trạng thái món" @change="page = 1; loadItems()">
+        <select v-model="selectedStatus" aria-label="Lọc trạng thái món" @change="loadItems()">
           <option value="">Đang xử lý và hoàn tất hôm nay</option>
           <option value="Cho che bien">Chờ chế biến</option>
           <option value="Da nhan">Đã nhận</option>
@@ -347,8 +350,8 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
               <span class="ticket-status" :class="item.TrangThaiMon === 'Da nhan' ? 'status-accepted' : 'status-waiting'">
                 {{ statusLabel(item.TrangThaiMon) }}
               </span>
-              <button class="ticket-action action-new" :disabled="savingIds.includes(item.MaCTOrder)" @click="updateItem(item)">
-                {{ savingIds.includes(item.MaCTOrder) ? 'Đang lưu...' : actionLabel(item) }}
+              <button class="ticket-action action-new" :disabled="!!item.ChoNguyenLieu || savingIds.includes(item.MaCTOrder)" @click="updateItem(item)">
+                {{ item.ChoNguyenLieu ? 'Chờ nguyên liệu' : savingIds.includes(item.MaCTOrder) ? 'Đang lưu...' : actionLabel(item) }}
               </button>
             </div>
           </article>
@@ -377,8 +380,8 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
             </div>
             <div class="ticket-bottom">
               <span class="ticket-status status-cooking">Đang chế biến</span>
-              <button class="ticket-action action-cooking" :disabled="savingIds.includes(item.MaCTOrder)" @click="updateItem(item)">
-                {{ savingIds.includes(item.MaCTOrder) ? 'Đang lưu...' : 'Hoàn tất món' }}
+              <button class="ticket-action action-cooking" :disabled="!!item.ChoNguyenLieu || savingIds.includes(item.MaCTOrder)" @click="updateItem(item)">
+                {{ item.ChoNguyenLieu ? 'Chờ nguyên liệu' : savingIds.includes(item.MaCTOrder) ? 'Đang lưu...' : 'Hoàn tất món' }}
               </button>
             </div>
           </article>
@@ -437,15 +440,6 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
       <div v-else class="notifications-empty">Chưa có thông báo món hoàn tất tại cơ sở này.</div>
       <PaginationBar v-if="notifications.length > perPage" v-model:page="noticePage" :total="notifications.length" />
     </section>
-
-    <div class="kitchen-pagination" v-if="total > perPage">
-      <span>{{ items.length }} món trên trang · {{ total }} món phù hợp</span>
-      <div>
-        <button :disabled="page <= 1" @click="page--; loadItems()">Trang trước</button>
-        <strong>Trang {{ page }} / {{ Math.max(1, Math.ceil(total / perPage)) }}</strong>
-        <button :disabled="page >= Math.ceil(total / perPage)" @click="page++; loadItems()">Trang sau</button>
-      </div>
-    </div>
 
     <div class="kitchen-footnote">
       <span>Quy trình: Chờ chế biến → Đã nhận → Đang chế biến → Hoàn tất.</span>

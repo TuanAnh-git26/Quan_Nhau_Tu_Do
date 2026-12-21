@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\DiningState;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -62,45 +63,56 @@ class DiningController extends Controller
 
     public function updateArea(Request $request, int $id)
     {
-        $area = DB::table('KHU_VUC')->where('MaKV', $id)->first();
-        abort_unless($area, 404, 'Không tìm thấy khu vực.');
+        return DB::transaction(function () use ($request, $id) {
+            $area = DB::table('KHU_VUC')->where('MaKV', $id)->lockForUpdate()->first();
+            abort_unless($area, 404, 'Không tìm thấy khu vực.');
 
-        $data = $request->validate([
-            'TenKV' => ['required', 'string', 'max:120'],
-            'MaCS' => ['required', 'integer', 'exists:CO_SO,MaCS'],
-            'TrangThai' => ['required', Rule::in(['Dang hoat dong', 'Ngung hoat dong'])],
-        ]);
+            $data = $request->validate([
+                'TenKV' => ['required', 'string', 'max:120'],
+                'MaCS' => ['required', 'integer', 'exists:CO_SO,MaCS'],
+                'TrangThai' => ['required', Rule::in(['Dang hoat dong', 'Ngung hoat dong'])],
+            ]);
 
-        $exists = DB::table('KHU_VUC')
-            ->where('MaCS', $data['MaCS'])
-            ->where('MaKV', '<>', $id)
-            ->whereRaw('LOWER(TenKV) = ?', [mb_strtolower(trim($data['TenKV']))])
-            ->exists();
-        if ($exists) {
-            throw ValidationException::withMessages(['TenKV' => 'Tên khu vực đã tồn tại tại cơ sở này.']);
-        }
+            $ids = DB::table('BAN')->where('MaKV', $id)->lockForUpdate()->pluck('MaBan');
+            if ($ids->isNotEmpty() && (int) $area->MaCS !== (int) $data['MaCS']) {
+                throw ValidationException::withMessages(['MaCS' => 'Không thể chuyển khu vực đã có bàn sang cơ sở khác.']);
+            }
+            if ($data['TrangThai'] === 'Ngung hoat dong') DiningState::requireFree($ids);
+            $exists = DB::table('KHU_VUC')
+                ->where('MaCS', $data['MaCS'])
+                ->where('MaKV', '<>', $id)
+                ->whereRaw('LOWER(TenKV) = ?', [mb_strtolower(trim($data['TenKV']))])
+                ->exists();
+            if ($exists) {
+                throw ValidationException::withMessages(['TenKV' => 'Tên khu vực đã tồn tại tại cơ sở này.']);
+            }
 
-        DB::table('KHU_VUC')->where('MaKV', $id)->update([
-            'TenKV' => trim($data['TenKV']),
-            'MaCS' => $data['MaCS'],
-            'TrangThai' => $data['TrangThai'],
-        ]);
+            DB::table('KHU_VUC')->where('MaKV', $id)->update([
+                'TenKV' => trim($data['TenKV']),
+                'MaCS' => $data['MaCS'],
+                'TrangThai' => $data['TrangThai'],
+            ]);
 
-        return response()->json(['message' => 'Đã cập nhật khu vực.']);
+            return response()->json(['message' => 'Đã cập nhật khu vực.']);
+        }, 3);
     }
 
     public function destroyArea(int $id)
     {
-        $area = DB::table('KHU_VUC')->where('MaKV', $id)->first();
-        abort_unless($area, 404, 'Không tìm thấy khu vực.');
+        return DB::transaction(function () use ($id) {
+            $area = DB::table('KHU_VUC')->where('MaKV', $id)->lockForUpdate()->first();
+            abort_unless($area, 404, 'Không tìm thấy khu vực.');
 
-        if (DB::table('BAN')->where('MaKV', $id)->exists()) {
-            DB::table('KHU_VUC')->where('MaKV', $id)->update(['TrangThai' => 'Ngung hoat dong']);
-            return response()->json(['message' => 'Khu vực đã có bàn nên được chuyển sang ngừng hoạt động, không xóa dữ liệu.']);
-        }
+            $ids = DB::table('BAN')->where('MaKV', $id)->lockForUpdate()->pluck('MaBan');
+            DiningState::requireFree($ids);
+            if ($ids->isNotEmpty()) {
+                DB::table('KHU_VUC')->where('MaKV', $id)->update(['TrangThai' => 'Ngung hoat dong']);
+                return response()->json(['message' => 'Khu vực đã có bàn nên được chuyển sang ngừng hoạt động, không xóa dữ liệu.']);
+            }
 
-        DB::table('KHU_VUC')->where('MaKV', $id)->delete();
-        return response()->json(['message' => 'Đã xóa khu vực.']);
+            DB::table('KHU_VUC')->where('MaKV', $id)->delete();
+            return response()->json(['message' => 'Đã xóa khu vực.']);
+        }, 3);
     }
 
     public function tables(Request $request)
@@ -115,81 +127,108 @@ class DiningController extends Controller
         $query = DB::table('BAN as b')
             ->join('KHU_VUC as kv', 'kv.MaKV', '=', 'b.MaKV')
             ->join('CO_SO as cs', 'cs.MaCS', '=', 'kv.MaCS')
-            ->select('b.MaBan', 'b.SoBan', 'b.SoCho', 'b.TrangThai', 'b.MaKV', 'kv.TenKV', 'kv.MaCS', 'cs.TenCS')
+            ->select('b.MaBan', 'b.SoBan', 'b.SoCho', 'b.TrangThai', 'b.MaKV', 'kv.TenKV', 'kv.MaCS', 'cs.TenCS', 'kv.TrangThai as TrangThaiKV')
             ->orderBy('b.MaBan');
 
         if (!empty($data['MaCS'])) $query->where('kv.MaCS', $data['MaCS']);
         if (!empty($data['MaKV'])) $query->where('b.MaKV', $data['MaKV']);
-        if (!empty($data['TrangThai'])) $query->where('b.TrangThai', $data['TrangThai']);
+
         if (!empty($data['search'])) $query->where('b.SoBan', 'like', '%' . trim($data['search']) . '%');
 
-        return response()->json($query->get());
+        $tables = $query->get();
+        $ids = $tables->pluck('MaBan');
+        $bookings = DiningState::current($ids)->get(['l.MaBan','d.MaDatBan','d.TrangThai'])->groupBy('MaBan');
+        $open = DiningState::openOrders($ids)->pluck('MaOrder', 'MaBan');
+        foreach ($tables as $t) {
+            $booking = $bookings->get($t->MaBan)?->first();
+            $t->MaDatBan = $booking?->MaDatBan;
+            $t->MaOrder = $open->get($t->MaBan);
+            if ($t->MaOrder || $booking?->TrangThai === 'Khach da den') $t->TrangThai = 'Dang phuc vu';
+            elseif ($t->TrangThaiKV !== 'Dang hoat dong') $t->TrangThai = 'Ngung su dung';
+            elseif ($booking && $t->TrangThai === 'Trong') $t->TrangThai = 'Dang giu cho';
+        }
+        if (!empty($data['TrangThai'])) $tables = $tables->where('TrangThai', $data['TrangThai'])->values();
+        return response()->json($tables);
     }
 
     public function storeTable(Request $request)
     {
-        $data = $request->validate([
-            'SoBan' => ['required', 'string', 'max:30'],
-            'SoCho' => ['required', 'integer', 'min:1', 'max:1000'],
-            'MaKV' => ['required', 'integer', 'exists:KHU_VUC,MaKV'],
-            'TrangThai' => ['nullable', Rule::in(['Trong', 'Dang giu cho', 'Dang phuc vu', 'Ngung su dung'])],
-        ]);
+        return DB::transaction(function () use ($request) {
+            $data = $request->validate([
+                'SoBan' => ['required', 'string', 'max:30'],
+                'SoCho' => ['required', 'integer', 'min:1', 'max:1000'],
+                'MaKV' => ['required', 'integer', 'exists:KHU_VUC,MaKV'],
+                'TrangThai' => ['nullable', Rule::in(['Trong','Ngung su dung'])],
+            ]);
 
-        $area = DB::table('KHU_VUC')->where('MaKV', $data['MaKV'])->first();
-        if (!$area || $area->TrangThai !== 'Dang hoat dong') {
-            throw ValidationException::withMessages(['MaKV' => 'Khu vực không hoạt động.']);
-        }
+            $area = DB::table('KHU_VUC')->where('MaKV', $data['MaKV'])->lockForUpdate()->first();
+            if (!$area || $area->TrangThai !== 'Dang hoat dong' ||
+                ($request->user()->TenVaiTro !== 'Quan tri he thong' && (int) $area->MaCS !== (int) $request->user()->MaCS)) {
+                throw ValidationException::withMessages(['MaKV' => 'Khu vực không hoạt động.']);
+            }
 
-        $exists = DB::table('BAN')->where('MaKV', $data['MaKV'])->where('SoBan', trim($data['SoBan']))->exists();
-        if ($exists) throw ValidationException::withMessages(['SoBan' => 'Số bàn đã tồn tại trong khu vực này.']);
+            $exists = DB::table('BAN')->where('MaKV', $data['MaKV'])->where('SoBan', trim($data['SoBan']))->exists();
+            if ($exists) throw ValidationException::withMessages(['SoBan' => 'Số bàn đã tồn tại trong khu vực này.']);
 
-        $id = DB::table('BAN')->insertGetId([
-            'SoBan' => trim($data['SoBan']),
-            'SoCho' => $data['SoCho'],
-            'MaKV' => $data['MaKV'],
-            'TrangThai' => $data['TrangThai'] ?? 'Trong',
-        ], 'MaBan');
+            $id = DB::table('BAN')->insertGetId([
+                'SoBan' => trim($data['SoBan']),
+                'SoCho' => $data['SoCho'],
+                'MaKV' => $data['MaKV'],
+                'TrangThai' => $data['TrangThai'] ?? 'Trong',
+            ], 'MaBan');
 
-        return response()->json(['message' => 'Đã tạo bàn.', 'MaBan' => $id], 201);
+            return response()->json(['message' => 'Đã tạo bàn.', 'MaBan' => $id], 201);
+        }, 3);
     }
 
     public function updateTable(Request $request, int $id)
     {
-        $table = DB::table('BAN')->where('MaBan', $id)->first();
-        abort_unless($table, 404, 'Không tìm thấy bàn.');
+        return DB::transaction(function () use ($request, $id) {
+            $table = DB::table('BAN')->where('MaBan', $id)->lockForUpdate()->first();
+            abort_unless($table, 404, 'Không tìm thấy bàn.');
 
-        $data = $request->validate([
-            'SoBan' => ['required', 'string', 'max:30'],
-            'SoCho' => ['required', 'integer', 'min:1', 'max:1000'],
-            'MaKV' => ['required', 'integer', 'exists:KHU_VUC,MaKV'],
-            'TrangThai' => ['required', Rule::in(['Trong', 'Dang giu cho', 'Dang phuc vu', 'Ngung su dung'])],
-        ]);
+            $data = $request->validate([
+                'SoBan' => ['required', 'string', 'max:30'],
+                'SoCho' => ['required', 'integer', 'min:1', 'max:1000'],
+                'MaKV' => ['required', 'integer', 'exists:KHU_VUC,MaKV'],
+                'TrangThai' => ['required', Rule::in(['Trong', 'Dang giu cho', 'Dang phuc vu', 'Ngung su dung'])],
+            ]);
 
-        $exists = DB::table('BAN')->where('MaKV', $data['MaKV'])->where('SoBan', trim($data['SoBan']))->where('MaBan', '<>', $id)->exists();
-        if ($exists) throw ValidationException::withMessages(['SoBan' => 'Số bàn đã tồn tại trong khu vực này.']);
+            $area = DB::table('KHU_VUC')->where('MaKV', $data['MaKV'])->lockForUpdate()->first();
+            $branch = DB::table('KHU_VUC')->where('MaKV', $table->MaKV)->value('MaCS');
+            if (!$area || $area->TrangThai !== 'Dang hoat dong' || (int) $area->MaCS !== (int) $branch) {
+                throw ValidationException::withMessages(['MaKV' => 'Chọn khu vực đang hoạt động của cùng cơ sở.']);
+            }
+            if ($data['TrangThai'] !== $table->TrangThai || (int) $data['MaKV'] !== (int) $table->MaKV || $data['SoCho'] < $table->SoCho) {
+                DiningState::requireFree([$id]);
+            }
+            if ($data['TrangThai'] !== $table->TrangThai && !in_array($data['TrangThai'], ['Trong','Ngung su dung'])) {
+                throw ValidationException::withMessages(['TrangThai' => 'Trạng thái giữ chỗ và phục vụ được cập nhật từ đặt bàn và POS.']);
+            }
+            $exists = DB::table('BAN')->where('MaKV', $data['MaKV'])->where('SoBan', trim($data['SoBan']))->where('MaBan', '<>', $id)->exists();
+            if ($exists) throw ValidationException::withMessages(['SoBan' => 'Số bàn đã tồn tại trong khu vực này.']);
 
-        DB::table('BAN')->where('MaBan', $id)->update([
-            'SoBan' => trim($data['SoBan']),
-            'SoCho' => $data['SoCho'],
-            'MaKV' => $data['MaKV'],
-            'TrangThai' => $data['TrangThai'],
-        ]);
+            DB::table('BAN')->where('MaBan', $id)->update([
+                'SoBan' => trim($data['SoBan']),
+                'SoCho' => $data['SoCho'],
+                'MaKV' => $data['MaKV'],
+                'TrangThai' => $data['TrangThai'],
+            ]);
 
-        return response()->json(['message' => 'Đã cập nhật bàn.']);
+            return response()->json(['message' => 'Đã cập nhật bàn.']);
+        }, 3);
     }
 
     public function destroyTable(int $id)
     {
-        $table = DB::table('BAN')->where('MaBan', $id)->first();
-        abort_unless($table, 404, 'Không tìm thấy bàn.');
+        return DB::transaction(function () use ($id) {
+            $table = DB::table('BAN')->where('MaBan', $id)->lockForUpdate()->first();
+            abort_unless($table, 404, 'Không tìm thấy bàn.');
 
-        $hasOpenOrder = DB::table('PHIEU_ORDER')->where('MaBan', $id)->whereIn('TrangThai', ['Dang mo', 'Da gui', 'Dang thanh toan'])->exists();
-        if ($hasOpenOrder) {
-            throw ValidationException::withMessages(['MaBan' => 'Bàn đang có order hoạt động, không thể ngừng sử dụng.']);
-        }
-
-        DB::table('BAN')->where('MaBan', $id)->update(['TrangThai' => 'Ngung su dung']);
-        return response()->json(['message' => 'Đã chuyển bàn sang trạng thái ngừng sử dụng.']);
+            DiningState::requireFree([$id]);
+            DB::table('BAN')->where('MaBan', $id)->update(['TrangThai' => 'Ngung su dung']);
+            return response()->json(['message' => 'Đã chuyển bàn sang trạng thái ngừng sử dụng.']);
+        }, 3);
     }
 
     public function availableTables(Request $request)
@@ -197,7 +236,7 @@ class DiningController extends Controller
         $data = $request->validate([
             'MaCS' => ['required', 'integer', 'exists:CO_SO,MaCS'],
             'ThoiGianDen' => ['required', 'date'],
-            'ThoiGianKetThucDuKien' => ['required', 'date', 'after:ThoiGianDen'],
+            'ThoiGianKetThucDuKien' => ['required', 'date', 'after:ThoiGianDen','after:now'],
             'SoNguoi' => ['required', 'integer', 'min:1'],
             'MaDatBan' => ['nullable', 'integer', 'exists:DAT_BAN,MaDatBan'],
         ]);
@@ -207,7 +246,7 @@ class DiningController extends Controller
             ->where('kv.MaCS', $data['MaCS'])
             ->where('kv.TrangThai', 'Dang hoat dong')
             ->where('b.TrangThai', '<>', 'Ngung su dung')
-            ->where('b.SoCho', '>=', $data['SoNguoi'])
+            ->orderByRaw('CASE WHEN b.SoCho >= ? THEN 0 ELSE 1 END', [$data['SoNguoi']])
             ->whereNotExists(function ($sub) use ($data) {
                 $sub->selectRaw('1')
                     ->from('DAT_BAN_BAN as dbb')
@@ -219,7 +258,7 @@ class DiningController extends Controller
                 if (!empty($data['MaDatBan'])) $sub->where('db.MaDatBan', '<>', $data['MaDatBan']);
             })
             ->select('b.MaBan', 'b.SoBan', 'b.SoCho', 'b.TrangThai', 'b.MaKV', 'kv.TenKV', 'kv.MaCS')
-            ->orderBy('b.MaBan');
+            ->orderBy('b.SoCho')->orderBy('b.MaBan');
 
         // Order đang hoạt động chỉ ảnh hưởng khi khách đến trong thời gian gần; đặt bàn cho
         // ngày/giờ xa không bị chặn chỉ vì bàn đang có khách lúc này.
@@ -346,14 +385,14 @@ class DiningController extends Controller
     {
         return $request->validate([
             'HoTen' => ['required_without:MaKH', 'nullable', 'string', 'max:150'],
-            'SDT' => ['nullable', 'string', 'max:20'],
+            'SDT' => ['required', 'string', 'max:20', 'regex:/^[+]?(?=(?:[ .-]*[0-9]){8,15}$)[0-9][0-9 .-]*$/'],
             'MaKH' => ['nullable', 'integer', 'exists:KHACH_HANG,MaKH'],
             'MaCS' => ['required', 'integer', 'exists:CO_SO,MaCS'],
             'MaBan' => ['required', 'array', 'min:1'],
             'MaBan.*' => ['required', 'integer', 'distinct', 'exists:BAN,MaBan'],
             'MaNV' => ['nullable', 'integer', 'exists:NHAN_VIEN,MaNV'],
-            'ThoiGianDen' => ['required', 'date', 'after_or_equal:now'],
-            'ThoiGianKetThucDuKien' => ['required', 'date', 'after:ThoiGianDen'],
+            'ThoiGianDen' => $id ? ['required','date'] : ['required','date','after_or_equal:now'],
+            'ThoiGianKetThucDuKien' => ['required', 'date', 'after:ThoiGianDen','after:now'],
             'SoNguoi' => ['required', 'integer', 'min:1', 'max:1000'],
             'YeuCauDacBiet' => ['nullable', 'string', 'max:2000'],
             'GhiChu' => ['nullable', 'string', 'max:2000'],
@@ -394,19 +433,23 @@ class DiningController extends Controller
             ->where('db.ThoiGianDen', '<', $data['ThoiGianKetThucDuKien'])
             ->where('db.ThoiGianKetThucDuKien', '>', $data['ThoiGianDen']);
         if ($id) $conflict->where('db.MaDatBan', '<>', $id);
-        if ($conflict->exists()) {
+        if ($conflict->lockForUpdate()->first()) {
             throw ValidationException::withMessages(['MaBan' => 'Có bàn đã được đặt trong khoảng thời gian này. Vui lòng chọn bàn hoặc khung giờ khác.']);
         }
 
+        if (!empty($data['MaNV']) && !DB::table('NHAN_VIEN')->where('MaNV', $data['MaNV'])
+            ->where('MaCS', $data['MaCS'])->where('TrangThai','Dang lam')->exists()) {
+            throw ValidationException::withMessages(['MaNV' => 'Nhân viên phải đang làm việc tại cơ sở đặt bàn.']);
+        }
         $customerId = $data['MaKH'] ?? null;
+        $phone = trim($data['SDT']);
+        if ($customerId && !DB::table('KHACH_HANG')->where('MaKH', $customerId)->where('SDT', $phone)->exists()) {
+            throw ValidationException::withMessages(['SDT' => 'Số điện thoại không khớp với khách hàng đã chọn.']);
+        }
         if (!$customerId) {
-            $phone = trim((string) ($data['SDT'] ?? ''));
-            if ($phone !== '') {
-                $customerId = DB::table('KHACH_HANG')->where('SDT', $phone)->value('MaKH');
-            }
-            if ($customerId) {
-                DB::table('KHACH_HANG')->where('MaKH', $customerId)->update(['HoTen' => trim($data['HoTen'] ?? '') ?: DB::raw('HoTen')]);
-            } else {
+            $customerId = DB::table('KHACH_HANG')->where('SDT', $phone)
+                ->where('HoTen', trim($data['HoTen']))->value('MaKH');
+            if (!$customerId) {
                 $customerId = DB::table('KHACH_HANG')->insertGetId([
                     'HoTen' => trim($data['HoTen'] ?? 'Khách hàng'),
                     'SDT' => $data['SDT'] ?? null,
@@ -461,7 +504,7 @@ class DiningController extends Controller
         DB::transaction(function () use ($id, $data) {
             $reservation = DB::table('DAT_BAN')->where('MaDatBan', $id)->lockForUpdate()->first();
             abort_unless($reservation, 404, 'Không tìm thấy phiếu đặt bàn.');
-            if (in_array($reservation->TrangThai, ['Da huy', 'Hoan tat'], true)) {
+            if (!in_array($reservation->TrangThai, ['Cho xac nhan','Da xac nhan'], true)) {
                 throw ValidationException::withMessages([
                     'TrangThai' => 'Phiếu đã kết thúc, không thể chỉnh sửa.',
                 ]);
@@ -486,49 +529,13 @@ class DiningController extends Controller
             ])],
         ]);
 
-        DB::transaction(function () use ($id, $data) {
-            $reservation = DB::table('DAT_BAN')->where('MaDatBan', $id)
-                ->lockForUpdate()->first();
-            abort_unless($reservation, 404, 'Không tìm thấy phiếu đặt bàn.');
-            $tables = DB::table('DAT_BAN_BAN')->where('MaDatBan', $id)
-                ->orderBy('MaBan')->pluck('MaBan')->implode(',');
-
-            DB::table('DAT_BAN')->where('MaDatBan', $id)->update([
-                'TrangThai' => $data['TrangThai'],
-            ]);
-            $this->writeLog('Doi trang thai dat ban',
-                "Phiếu #{$id}, bàn {$tables}; giờ {$reservation->ThoiGianDen}; " .
-                "{$reservation->TrangThai} -> {$data['TrangThai']}.");
-        });
+        DiningState::changeBooking($id, $data['TrangThai']);
         return response()->json(['message' => 'Đã cập nhật trạng thái phiếu đặt bàn.']);
     }
 
     public function cancelReservation(int $id)
     {
-        DB::transaction(function () use ($id) {
-            $reservation = DB::table('DAT_BAN')->where('MaDatBan', $id)
-                ->lockForUpdate()->first();
-            abort_unless($reservation, 404, 'Không tìm thấy phiếu đặt bàn.');
-            if ($reservation->TrangThai === 'Hoan tat') {
-                throw ValidationException::withMessages([
-                    'TrangThai' => 'Phiếu đã hoàn tất, không thể hủy.',
-                ]);
-            }
-            if ($reservation->TrangThai === 'Da huy') {
-                throw ValidationException::withMessages([
-                    'TrangThai' => 'Phiếu đã bị hủy trước đó.',
-                ]);
-            }
-
-            $tables = DB::table('DAT_BAN_BAN')->where('MaDatBan', $id)
-                ->orderBy('MaBan')->pluck('MaBan')->implode(',');
-            DB::table('DAT_BAN')->where('MaDatBan', $id)->update([
-                'TrangThai' => 'Da huy',
-            ]);
-            $this->writeLog('Huy dat ban',
-                "Phiếu #{$id}, bàn {$tables}; giờ {$reservation->ThoiGianDen}; " .
-                "{$reservation->TrangThai} -> Da huy.");
-        });
+        DiningState::changeBooking($id, 'Da huy');
         return response()->json(['message' => 'Đã hủy phiếu đặt bàn.']);
     }
 
