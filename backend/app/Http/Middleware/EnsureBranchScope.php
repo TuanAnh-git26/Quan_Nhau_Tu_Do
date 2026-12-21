@@ -51,7 +51,7 @@ class EnsureBranchScope
         $branchScoped = preg_match(
             '~^api/(?:areas|tables|available-tables|reservations|orders|employees|menu-items|complaints'
             . '|bep-bar/(?:orders|issue-request-options|issue-requests)'
-            . '|inventory/(?:dashboard|director-summary|stock|purchase-orders|receipts|issues|stocktakes)'
+            . '|inventory/(?:recipes|dashboard|director-summary|stock|purchase-orders|receipts|issues|stocktakes)'
             . '|cashier/(?:orders|invoices|shifts|shift-summary|shift-reports)'
             . '|hr/(?:dashboard|employees|contracts|shifts|attendance|payrolls)'
             . '|finance/(?:dashboard|reconciliation|vouchers|budgets|promotion-performance))$~',

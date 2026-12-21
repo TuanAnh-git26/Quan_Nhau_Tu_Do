@@ -174,7 +174,7 @@ class OrderController extends Controller
             ->where('ct.MaOrder', $id)
             ->orderBy('ct.MaCTOrder')
             ->get([
-                'ct.MaCTOrder', 'ct.MaMon', 'm.TenMon', 'dm.TenDM', 'ct.ChuaGui', DB::raw('COALESCE(ct.NoiNhan, dm.NoiCheBien) as NoiCheBien'),
+                'ct.MaCTOrder', 'ct.MaMon', 'm.TenMon', 'dm.TenDM', 'ct.ChuaGui', 'ct.PhienBan', DB::raw('COALESCE(ct.NoiNhan, dm.NoiCheBien) as NoiCheBien'),
                 'ct.SoLuong', 'ct.DonGia', 'ct.GhiChu', 'ct.TrangThaiMon',
                 'ct.ThoiGianNhan', 'ct.ThoiGianBatDauCheBien', 'ct.ThoiGianHoanTat',
                 DB::raw('(ct.SoLuong * ct.DonGia) as ThanhTien')
@@ -252,6 +252,8 @@ class OrderController extends Controller
             'SoLuong' => ['required', 'integer', 'min:1', 'max:999'],
             'GhiChu' => ['nullable', 'string', 'max:1000'],
             'MaNVDuyet' => ['nullable', 'integer', 'exists:NHAN_VIEN,MaNV'],
+            'PhienBan' => ['required','integer','min:1'],
+            'LyDo' => ['required','string','max:255'],
             'MatKhauNVDuyet' => ['nullable', 'string', 'max:255'],
         ]);
 
@@ -266,6 +268,8 @@ class OrderController extends Controller
                 ->lockForUpdate()->first();
             abort_unless($line, 404, 'Không tìm thấy món trong order.');
 
+            abort_if((int)$line->PhienBan !== (int)$data['PhienBan'], 409,
+                'Dòng món đã thay đổi. Hãy tải lại trước khi thao tác.');
             $this->assertLineEditable($line);
             $managerId = $this->validateManagerForLine(
                 $order, $line, $data['MaNVDuyet'] ?? null, $data['MatKhauNVDuyet'] ?? null
@@ -273,6 +277,7 @@ class OrderController extends Controller
             $this->assertLineNotInInvoice($detailId);
 
             $updates = [
+                'PhienBan' => $line->PhienBan + 1,
                 'SoLuong' => (int) $data['SoLuong'],
                 'GhiChu' => $data['GhiChu'] ?? null,
             ];
@@ -286,7 +291,7 @@ class OrderController extends Controller
                 'Sua mon', 'CHI_TIET_ORDER',
                 "Sửa món #{$line->MaMon} (chi tiết #{$detailId}), order #{$id}; "
                 . "số lượng {$line->SoLuong} -> {$updates['SoLuong']}; "
-                . 'người duyệt: ' . ($managerId ?? 'không yêu cầu')
+                . 'người duyệt: ' . ($managerId ?? 'không yêu cầu') . '; lý do: ' . $data['LyDo']
             );
         });
 
@@ -298,6 +303,8 @@ class OrderController extends Controller
     {
         $data = $request->validate([
             'MaNVDuyet' => ['nullable', 'integer', 'exists:NHAN_VIEN,MaNV'],
+            'PhienBan' => ['required','integer','min:1'],
+            'LyDo' => ['required','string','max:255'],
             'MatKhauNVDuyet' => ['nullable', 'string', 'max:255'],
         ]);
 
@@ -312,7 +319,9 @@ class OrderController extends Controller
                 ->lockForUpdate()->first();
             abort_unless($line, 404, 'Không tìm thấy món trong order.');
 
-            $this->assertLineEditable($line);
+            abort_if((int)$line->PhienBan !== (int)$data['PhienBan'], 409,
+                'Dòng món đã thay đổi. Hãy tải lại trước khi thao tác.');
+            if ($line->TrangThaiMon !== 'Hoan tat') $this->assertLineEditable($line);
             $managerId = $this->validateManagerForLine(
                 $order, $line, $data['MaNVDuyet'] ?? null, $data['MatKhauNVDuyet'] ?? null
             );
@@ -321,6 +330,7 @@ class OrderController extends Controller
             DB::table('CHI_TIET_ORDER')
                 ->where('MaCTOrder', $detailId)->update([
                     'TrangThaiMon' => 'Da huy',
+                    'PhienBan' => $line->PhienBan + 1,
                     'MaNVDuyet' => $managerId,
                 ]);
 
@@ -329,7 +339,7 @@ class OrderController extends Controller
             $this->writeLog(
                 'Huy mon', 'CHI_TIET_ORDER',
                 "Hủy món #{$line->MaMon} (chi tiết #{$detailId}), order #{$id}; "
-                . 'người duyệt: ' . ($managerId ?? 'không yêu cầu')
+                . 'người duyệt: ' . ($managerId ?? 'không yêu cầu') . '; lý do: ' . $data['LyDo']
             );
         });
 
@@ -368,7 +378,7 @@ class OrderController extends Controller
         ?int $managerId,
         ?string $managerPassword = null
     ): ?int {
-        if (!in_array($line->TrangThaiMon, ['Da nhan', 'Dang che bien'], true)) {
+        if (!in_array($line->TrangThaiMon, ['Da nhan', 'Dang che bien', 'Hoan tat'], true)) {
             return null;
         }
         if (!$managerId) {
@@ -475,7 +485,7 @@ class OrderController extends Controller
             }
             foreach ($drafts->groupBy('NoiCheBien') as $department => $tickets) {
                 DB::table('CHI_TIET_ORDER')->whereIn('MaCTOrder', $tickets->pluck('MaCTOrder'))
-                    ->update(['ChuaGui' => false, 'NoiNhan' => $department]);
+                    ->update(['ChuaGui' => false, 'NoiNhan' => $department, 'PhienBan' => DB::raw('PhienBan + 1')]);
             }
             DB::table('PHIEU_ORDER')->where('MaOrder', $id)->update(['TrangThai' => 'Da gui']);
 
@@ -488,15 +498,18 @@ class OrderController extends Controller
         return response()->json(['message' => 'Đã gửi order đến Bếp/Bar.']);
     }
 
-    public function cancel(int $id)
+    public function cancel(Request $request, int $id)
     {
-        DB::transaction(function () use ($id) {
+        $reason = $request->validate(['LyDo' => ['required','string','max:255']])['LyDo'];
+        DB::transaction(function () use ($id, $reason) {
             $order = DB::table('PHIEU_ORDER')->where('MaOrder', $id)
                 ->lockForUpdate()->first();
             abort_unless($order, 404, 'Không tìm thấy order.');
-            if ($order->TrangThai !== 'Dang mo') {
+            $emptySent = $order->TrangThai === 'Da gui' && !DB::table('CHI_TIET_ORDER')
+                ->where('MaOrder', $id)->where('TrangThaiMon','<>','Da huy')->lockForUpdate()->first();
+            if ($order->TrangThai !== 'Dang mo' && !$emptySent) {
                 throw ValidationException::withMessages([
-                    'TrangThai' => 'Chỉ được hủy order khi order còn ở trạng thái nháp.',
+                    'TrangThai' => 'Chỉ hủy order nháp hoặc order đã hủy hết món.',
                 ]);
             }
 
@@ -509,9 +522,9 @@ class OrderController extends Controller
                 ->update(['TrangThai' => 'Trong']);
 
             $this->writeLog('Huy order', 'PHIEU_ORDER',
-                "Order #{$id}, bàn #{$order->MaBan}; {$order->TrangThai} -> Da huy.");
+                "Order #{$id}, bàn #{$order->MaBan}; {$order->TrangThai} -> Da huy. Lý do: $reason");
         });
 
-        return response()->json(['message' => 'Đã hủy order nháp.']);
+        return response()->json(['message' => 'Đã hủy order.']);
     }
 }

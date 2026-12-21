@@ -77,6 +77,7 @@ class InventoryController extends Controller
             ->groupBy('ct.MaNL')
             ->select('ct.MaNL')
             ->selectRaw('SUM(ct.SoLuongCon) AS TonHienTai')
+            ->selectRaw('SUM(CASE WHEN ct.HanSuDung IS NULL OR ct.HanSuDung >= ? THEN ct.SoLuongCon ELSE 0 END) as KhaDung', [now()->toDateString()])
             ->selectRaw('SUM(ct.SoLuongCon * ct.DonGia) AS GiaTriTon');
     }
 
@@ -118,6 +119,7 @@ class InventoryController extends Controller
             ->select(
                 'nl.MaNL', 'nl.TenNL', 'nl.DonViTinh', 'nl.TonToiThieu', 'nl.TrangThai',
                 DB::raw('COALESCE(ton.TonHienTai, 0) AS TonHienTai'),
+                DB::raw('COALESCE(ton.KhaDung, 0) AS KhaDung'),
                 DB::raw('COALESCE(ton.GiaTriTon, 0) AS GiaTriTon')
             )
             ->orderBy('nl.TenNL');
@@ -133,7 +135,7 @@ class InventoryController extends Controller
         return $query->get()->map(function ($item) {
             $item->TonHienTai = (float) $item->TonHienTai;
             $item->GiaTriTon = (float) $item->GiaTriTon;
-            $item->CanhBao = $item->TonHienTai < (float) $item->TonToiThieu;
+            $item->CanhBao = $item->KhaDung < (float) $item->TonToiThieu;
             return $item;
         });
     }
@@ -159,7 +161,7 @@ class InventoryController extends Controller
             ->selectRaw('COUNT(*) AS TongNguyenLieu')
             ->selectRaw('SUM(CASE WHEN COALESCE(ton.TonHienTai, 0) > 0 THEN 1 ELSE 0 END) AS SoNguyenLieuCoTon')
             ->selectRaw('COALESCE(SUM(ton.GiaTriTon), 0) AS GiaTriTonKho')
-            ->selectRaw('SUM(CASE WHEN COALESCE(ton.TonHienTai, 0) < nl.TonToiThieu THEN 1 ELSE 0 END) AS SoNguyenLieuCanNhap')
+            ->selectRaw('SUM(CASE WHEN COALESCE(ton.KhaDung, 0) < nl.TonToiThieu THEN 1 ELSE 0 END) AS SoNguyenLieuCanNhap')
             ->first();
 
         $startOfMonth = now()->startOfMonth()->toDateString();
@@ -1284,18 +1286,47 @@ class InventoryController extends Controller
         if ($request->filled('MaMon')) $query->where('m.MaMon', $request->input('MaMon'));
 
         $items = $query->get(['m.MaMon', 'm.TenMon', 'm.DonViTinh', 'm.MaDM', 'dm.TenDM', 'dm.NoiCheBien']);
+        $recipes = DB::table('DINH_MUC as dm')->join('NGUYEN_LIEU as nl', 'nl.MaNL', '=', 'dm.MaNL')
+            ->whereIn('dm.MaMon', $items->pluck('MaMon'))->orderBy('nl.TenNL')
+            ->get(['dm.MaMon','dm.MaNL','nl.TenNL','nl.DonViTinh as DonViGoc','dm.DinhLuong','dm.DonViTinh'])
+            ->groupBy('MaMon');
+        $lots = DB::table('CT_PHIEU_NHAP as ct')->join('PHIEU_NHAP_KHO as pn','pn.MaPN','=','ct.MaPN')
+            ->where('pn.MaCS',$this->branchId($request))->where('pn.TrangThai','Da xac nhan')
+            ->where('ct.SoLuongCon','>',0)
+            ->where(fn ($q) => $q->whereNull('ct.HanSuDung')->orWhereDate('ct.HanSuDung','>=',now()->toDateString()))
+            ->orderByRaw('DATE(pn.NgayNhap), ct.HanSuDung IS NULL, ct.HanSuDung, pn.NgayNhap, ct.MaCTPN')
+            ->get(['ct.MaNL','ct.SoLuongCon','ct.DonGia'])->groupBy('MaNL');
         foreach ($items as $item) {
-            $item->ingredients = DB::table('DINH_MUC as dm')
-                ->join('NGUYEN_LIEU as nl', 'nl.MaNL', '=', 'dm.MaNL')
-                ->where('dm.MaMon', $item->MaMon)
-                ->orderBy('nl.TenNL')
-                ->get([
-                    'dm.MaNL', 'nl.TenNL', 'nl.DonViTinh as DonViGoc',
-                    'dm.DinhLuong', 'dm.DonViTinh',
-                ]);
+            $item->ingredients = $recipes->get($item->MaMon, collect());
+            $item->GiaVon = $this->recipeCost($item->ingredients, $lots);
         }
 
         return response()->json($items);
+    }
+
+    // Estimate one serving. Warehouse stock changes only on an actual issue.
+    private function recipeCost($ingredients, $lots): ?float
+    {
+        if ($ingredients->isEmpty()) return null;
+        $units = ['kg'=>['g',1000], 'g'=>['g',1], 'gram'=>['g',1], 'gam'=>['g',1],
+            'l'=>['ml',1000], 'lít'=>['ml',1000], 'lit'=>['ml',1000], 'ml'=>['ml',1]];
+        $cost = 0;
+        foreach ($ingredients as $ingredient) {
+            $unit = mb_strtolower(trim($ingredient->DonViTinh));
+            $base = mb_strtolower(trim($ingredient->DonViGoc));
+            [$dimension, $factor] = $units[$unit] ?? [$unit,1];
+            [$stockDimension, $stockFactor] = $units[$base] ?? [$base,1];
+            if ($dimension !== $stockDimension) return null;
+            $need = $ingredient->DinhLuong * $factor / $stockFactor;
+            foreach ($lots->get($ingredient->MaNL, []) as $lot) {
+                $used = min($need, (float)$lot->SoLuongCon);
+                $cost += $used * $lot->DonGia;
+                $need -= $used;
+                if ($need <= 0.0000001) break;
+            }
+            if ($need > 0.0000001) return null;
+        }
+        return round($cost,2);
     }
 
     public function saveRecipe(Request $request, int $menuItemId)

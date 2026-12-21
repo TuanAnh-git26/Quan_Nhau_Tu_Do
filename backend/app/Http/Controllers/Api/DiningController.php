@@ -87,6 +87,8 @@ class DiningController extends Controller
                 throw ValidationException::withMessages(['TenKV' => 'Tên khu vực đã tồn tại tại cơ sở này.']);
             }
 
+            DB::table('PHIEU_KHIEU_NAI')->whereIn('MaBan',$ids)->whereNull('KhuVucLucNhan')
+                ->update(['KhuVucLucNhan'=>$area->TenKV]);
             DB::table('KHU_VUC')->where('MaKV', $id)->update([
                 'TenKV' => trim($data['TenKV']),
                 'MaCS' => $data['MaCS'],
@@ -208,6 +210,10 @@ class DiningController extends Controller
             $exists = DB::table('BAN')->where('MaKV', $data['MaKV'])->where('SoBan', trim($data['SoBan']))->where('MaBan', '<>', $id)->exists();
             if ($exists) throw ValidationException::withMessages(['SoBan' => 'Số bàn đã tồn tại trong khu vực này.']);
 
+            // Preserve the last known location for legacy complaints before a rename.
+            $oldArea = DB::table('KHU_VUC')->where('MaKV',$table->MaKV)->value('TenKV');
+            DB::table('PHIEU_KHIEU_NAI')->where('MaBan',$id)->whereNull('SoBanLucNhan')
+                ->update(['SoBanLucNhan'=>$table->SoBan, 'KhuVucLucNhan'=>$oldArea]);
             DB::table('BAN')->where('MaBan', $id)->update([
                 'SoBan' => trim($data['SoBan']),
                 'SoCho' => $data['SoCho'],

@@ -237,6 +237,7 @@ class BepBarController extends Controller
             }
 
             $update = [
+                'PhienBan' => $line->PhienBan + 1,
                 'TrangThaiMon' => $data['TrangThaiMon']
             ];
 

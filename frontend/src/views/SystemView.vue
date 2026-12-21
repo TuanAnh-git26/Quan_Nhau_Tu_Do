@@ -32,7 +32,7 @@ const handlers = ref([])
 async function loadHandlers(ticket) {
   handlers.value = []
   try {
-    const { data } = await api.get('/employees', { params: { MaCS: ticket.MaCS } })
+    const { data } = await api.get('/system/ticket-handlers', { params: { MaCS: ticket.MaCS } })
     if (form.value.id === ticket.MaTicket && tab.value === 'tickets') handlers.value = data
   } catch (e) {
     if (form.value.id === ticket.MaTicket) error.value = err(e)

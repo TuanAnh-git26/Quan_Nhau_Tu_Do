@@ -139,6 +139,10 @@ async function save() {
     }
     if (tab.value === 'contracts' && payload.MaNV === undefined) throw new Error('Thiếu mã nhân viên.')
     if (form.value.id) {
+      if (tab.value === 'attendance') {
+        payload.LyDo = window.prompt('Lý do điều chỉnh chấm công')?.trim()
+        if (!payload.LyDo) return
+      }
       await (tab.value === 'attendance' ? api.patch(`${baseUrl}/${form.value.id}`, payload) : api.put(`${baseUrl}/${form.value.id}`, payload))
     } else {
       if (tab.value === 'payrolls') throw new Error('Vui lòng tạo bảng lương theo kỳ.')
@@ -184,7 +188,7 @@ async function generatePayroll() {
   busy.value = true; error.value = ''
   try {
     const { data } = await api.post('/hr/payrolls/generate', { KyLuong: month.value + '-01', MaCS: branch.value || null })
-    success.value = `Đã tạo ${data.SoLuongTaoMoi} bảng lương; bỏ qua ${data.SoLuongBoQua}.`; payrollWarnings.value = (data.DanhSachBoQua || []).map(x => `${x.HoTen}: ${x.LyDo}`); await load()
+    success.value = `Đã tạo ${data.SoLuongTaoMoi} bảng lương, tính lại ${data.SoLuongCapNhat} bản nháp, bỏ qua ${data.SoLuongBoQua}.`; payrollWarnings.value = (data.DanhSachBoQua || []).map(x => `${x.HoTen}: ${x.LyDo}`); await load()
   } catch(e) { error.value = err(e) } finally { busy.value = false }
 }
 watch([tab, branch, month], async () => {

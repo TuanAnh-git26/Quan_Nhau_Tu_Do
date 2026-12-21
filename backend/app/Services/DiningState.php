@@ -54,6 +54,9 @@ final class DiningState
         DB::transaction(function () use ($id, $next) {
             $booking = DB::table('DAT_BAN')->where('MaDatBan', $id)->lockForUpdate()->first();
             abort_unless($booking, 404);
+            if ($next === 'Da xac nhan' && now()->gte($booking->ThoiGianKetThucDuKien)) {
+                throw ValidationException::withMessages(['ThoiGianDen' => 'Phiếu đã quá giờ. Hãy đổi lịch hoặc hủy phiếu.']);
+            }
             $allowed = [
                 'Cho xac nhan' => ['Da xac nhan','Da huy'],
                 'Da xac nhan' => ['Khach da den','Da huy'],

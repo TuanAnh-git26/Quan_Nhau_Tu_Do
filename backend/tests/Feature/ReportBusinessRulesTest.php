@@ -247,7 +247,7 @@ class ReportBusinessRulesTest extends TestCase
         $this->signIn($identity, $branch);
         $table = $this->table($branch);
         $order = $this->order($table, $identity['employee']);
-        $this->orderLine($order);
+        $this->orderLine($order, 'Hoan tat');
         $invoiceResponse = $this->postJson('/api/cashier/invoices', [
             'MaOrders' => [$order], 'MaNV' => $identity['employee'],
         ])->assertOk();
@@ -321,11 +321,12 @@ class ReportBusinessRulesTest extends TestCase
         $order = $this->order($table, $waiter['employee']);
         $line = $this->orderLine($order, 'Dang che bien');
         $url = "/api/orders/{$order}/items/{$line}";
-        $this->deleteJson($url)->assertUnprocessable();
+        $reason = ['PhienBan'=>1,'LyDo'=>'Khách đổi món'];
+        $this->deleteJson($url,$reason)->assertUnprocessable();
         $supervisorEmployee = $this->employee($branch, 'Giam sat');
         $supervisor = $this->identity($branch, ['UC2.3'], 'Giam sat', $supervisorEmployee);
-        $this->deleteJson($url, ['MaNVDuyet' => $supervisorEmployee])->assertUnprocessable();
-        $this->deleteJson($url, [
+        $this->deleteJson($url, $reason + ['MaNVDuyet' => $supervisorEmployee])->assertUnprocessable();
+        $this->deleteJson($url, $reason + [
             'MaNVDuyet' => $supervisorEmployee,
             'MatKhauNVDuyet' => $supervisor['password'],
         ])->assertOk();
@@ -447,7 +448,7 @@ class ReportBusinessRulesTest extends TestCase
         $cashier = $this->identity($branch, ['UC5.2','UC5.3','UC5.4'], 'Thu ngan');
         $this->signIn($cashier, $branch);
         $order = $this->order($this->table($branch), $cashier['employee']);
-        $this->orderLine($order);
+        $this->orderLine($order, 'Hoan tat');
         $actor = ['MaNV'=>$cashier['employee']];
         $id = $this->postJson('/api/cashier/invoices', $actor + ['MaOrders'=>[$order]])->assertOk()->json('MaHD');
         $this->putJson("/api/cashier/invoices/$id/discount", $actor + [
@@ -526,7 +527,7 @@ class ReportBusinessRulesTest extends TestCase
     public function test_payroll_requires_accountant_and_complete_shift(): void
     {
         $branch = $this->branch();
-        $hr = $this->identity($branch,['UC6.4'],'Nhan su');
+        $hr = $this->identity($branch,['UC6.4','UC6.2'],'Nhan su');
         $accountant = $this->identity($branch,['UC6.4'],'Ke toan');
         $employee = $hr['employee'];
         $month = now()->startOfMonth()->toDateString();
@@ -555,6 +556,8 @@ class ReportBusinessRulesTest extends TestCase
         $this->assertEquals(1, $rows->json('data.0.GioTangCa'));
         $this->postJson($url)->assertOk();
         $this->assertDatabaseHas('BANG_LUONG',['MaBL'=>$id,'TrangThai'=>'Da chot']);
+        $this->signIn($hr,$branch);
+        $this->patchJson("/api/hr/attendance/$record",['TangCa'=>5,'LyDo'=>'Thử khóa kỳ'])->assertUnprocessable()->assertJsonValidationErrors('KyLuong');
         $this->assertDatabaseHas('NHAT_KY',['MaTK'=>$accountant['account'],'HanhDong'=>'Chot bang luong']);
     }
 
@@ -617,6 +620,7 @@ class ReportBusinessRulesTest extends TestCase
         $this->putJson($url, ['TrangThai' => 'Da dong'])->assertForbidden();
         $this->signIn($tech, $branch);
         $this->putJson($url, ['TrangThai' => 'Dang xu ly'])->assertUnprocessable();
+        $this->putJson($url, ['TrangThai'=>'Dang xu ly','MaNVXuLy'=>$sender['employee']])->assertUnprocessable();
         $handler = ['MaNVXuLy' => $tech['employee']];
         $this->putJson($url, $handler + ['TrangThai' => 'Da dong'])->assertUnprocessable();
         $this->putJson($url, $handler + ['TrangThai' => 'Dang xu ly'])->assertOk();
@@ -854,5 +858,256 @@ class ReportBusinessRulesTest extends TestCase
         }
         $this->assertSame(2, DB::table('BAN')->whereIn('MaBan', $tables)->where('TrangThai', 'Trong')->count());
         $this->travelBack();
+    }
+    private function sale($status = 'Hoan tat', $shift = false, $quantity = 1)
+    {
+        $b = $this->branch();
+        $u = $this->identity($b, [], 'Quan tri he thong');
+        $this->signIn($u, $b);
+        $t = $this->table($b);
+        $o = $this->order($t, $u['employee']);
+        $l = $this->orderLine($o, $status);
+        DB::table('CHI_TIET_ORDER')->where('MaCTOrder', $l)->update(['SoLuong' => $quantity]);
+        $a = ['MaNV' => $u['employee']];
+        if ($shift) {
+            $a['MaCa'] = DB::table('CA_LAM')->insertGetId([
+                'MaCS' => $b, 'TenCa' => 'Audit', 'GioVao' => '00:00', 'GioRa' => '23:59:59',
+            ], 'MaCa');
+        }
+        $h = $this->postJson('/api/cashier/invoices', $a+['MaOrders' => [$o]])->assertOk()->json('MaHD');
+        return [$b, $t, $o, $l, $a, $h];
+    }
+
+    private function cash($h, $a, $value)
+    {
+        $this->postJson("/api/cashier/invoices/$h/payments", $a+['SoTien' => $value, 'HinhThuc' => 'Tien mat', 'MaYeuCau' => (string)Str::uuid()])->assertCreated();
+    }
+
+    public function test_pay_during_cooking()
+    {
+        $b = $this->branch();
+        $u = $this->identity($b, [], 'Quan tri he thong');
+        $this->signIn($u, $b);
+        $o = $this->order($this->table($b), $u['employee']);
+        $l = $this->orderLine($o, 'Dang che bien');
+        $this->postJson('/api/cashier/invoices', ['MaOrders' => [$o], 'MaNV' => $u['employee']])->assertUnprocessable();
+        $this->getJson("/api/bep-bar/orders?MaCS=$b")->assertJsonFragment(['MaCTOrder' => $l]);
+        $this->patchJson("/api/bep-bar/items/$l/status", ['MaCS' => $b, 'TrangThaiMon' => 'Hoan tat'])->assertOk();
+    }
+
+    public function test_discount_after_partial()
+    {
+        [$b, $t, $o, $l, $a, $h] = $this->sale();
+        $this->cash($h, $a, 8000);
+        $id = DB::table('KHUYEN_MAI')->insertGetId(['TenKM' => 'Test', 'HinhThuc' => 'So tien', 'GiaTri' => 5000, 'NganSach' => 100000, 'NgayBD' => now()->subDay(), 'NgayKT' => now()->addDay(), 'TrangThai' => 'Dang ap dung', 'MaNV' => $a['MaNV']], 'MaKM');
+        $this->postJson("/api/cashier/invoices/$h/promotions", ['MaKM' => $id])->assertUnprocessable();
+        $this->assertDatabaseHas('HOA_DON', ['MaHD' => $h, 'GiamGia' => 0, 'TongTien' => 10000, 'TrangThai' => 'Dang mo']);
+        $this->assertEquals(8000, DB::table('THANH_TOAN')->where('MaHD', $h)->sum('SoTien'));
+    }
+
+    public function test_discount_during_pending_payment()
+    {
+        [$b, $t, $o, $l, $a, $h] = $this->sale();
+        $this->postJson("/api/cashier/invoices/$h/payments", $a+['SoTien' => 8000, 'HinhThuc' => 'QR', 'MaYeuCau' => (string)Str::uuid()])->assertCreated();
+        $id = DB::table('KHUYEN_MAI')->insertGetId(['TenKM' => 'Test', 'HinhThuc' => 'So tien', 'GiaTri' => 5000, 'NganSach' => 100000, 'NgayBD' => now()->subDay(), 'NgayKT' => now()->addDay(), 'TrangThai' => 'Dang ap dung', 'MaNV' => $a['MaNV']], 'MaKM');
+        $this->postJson("/api/cashier/invoices/$h/promotions", ['MaKM' => $id])->assertUnprocessable();
+        $this->assertDatabaseHas('HOA_DON', ['MaHD' => $h, 'GiamGia' => 0, 'TongTien' => 10000, 'TrangThai' => 'Dang mo']);
+        $this->assertEquals(8000, DB::table('THANH_TOAN')->where('MaHD', $h)->sum('SoTien'));
+    }
+
+    public function test_stale_handover()
+    {
+        [$b, $t, $o, $l, $a, $h] = $this->sale('Hoan tat', true);
+        $params = ['MaCS' => $b, 'MaCa' => $a['MaCa'], 'NgayCa' => now()->toDateString()];
+        $id = $this->postJson('/api/cashier/shift-reports', $params+['MaNVBanGiao' => $a['MaNV'], 'TienMatThucTe' => 0, 'TienMatDuKien' => 0])->assertCreated()->json('BaoCao.MaBC');
+        $this->cash($h, $a, 10000);
+        $this->getJson('/api/cashier/shift-summary?'.http_build_query($params))->assertOk()->assertJsonFragment(['TienMatHeThong' => 10000]);
+        $this->postJson("/api/cashier/shift-reports/$id/confirm", $a)->assertConflict();
+        $this->postJson('/api/cashier/shift-reports', $params+['MaNVBanGiao' => $a['MaNV'], 'TienMatThucTe' => 10000, 'TienMatDuKien' => 10000, 'KiemLai' => $id])->assertCreated();
+        $this->postJson("/api/cashier/shift-reports/$id/confirm", $a)->assertOk();
+        $this->assertDatabaseHas('BAO_CAO_CUOI_CA', ['MaBC' => $id, 'ChenhLech' => 0, 'TienMat' => 10000, 'TrangThai' => 'Da doi soat']);
+        $date = now()->toDateString();
+        $this->getJson("/api/finance/reconciliation?MaCS=$b&from=$date&to=$date")->assertOk()->assertJsonPath('data.0.LechPOS', 0)->assertJsonPath('data.0.LechSo', 0);
+    }
+
+    public function test_late_receipt_belongs_to_one_overnight_shift(): void
+    {
+        [$b, $t, $o, $l, $a, $h] = $this->sale('Hoan tat', true);
+        DB::table('CA_LAM')->where('MaCa', $a['MaCa'])->update(['GioVao'=>'22:00', 'GioRa'=>'03:00']);
+        $this->cash($h, $a, 10000);
+        DB::table('THANH_TOAN')->where('MaHD', $h)->update(['ThoiGian'=>'2026-11-15 03:05:00']);
+        $url = '/api/cashier/shift-summary?'.http_build_query(['MaCS'=>$b, 'MaCa'=>$a['MaCa']]);
+        $this->getJson($url.'&NgayCa=2026-11-14')->assertOk()->assertJsonPath('TienMatHeThong', 10000);
+        $this->getJson($url.'&NgayCa=2026-11-15')->assertOk()->assertJsonPath('TienMatHeThong', 0);
+    }
+
+    public function test_cancel_last()
+    {
+        $b = $this->branch();
+        $u = $this->identity($b, ['UC2.3', 'UC2.2']);
+        $this->signIn($u, $b);
+        $t = $this->table($b);
+        $o = $this->order($t, $u['employee']);
+        $l = $this->orderLine($o);
+        $this->deleteJson("/api/orders/$o/items/$l", ['PhienBan' => 1, 'LyDo' => 'Khách về'])->assertOk();
+        $this->postJson("/api/orders/$o/cancel", ['LyDo' => 'Hết món'])->assertOk();
+        $this->getJson("/api/tables?MaCS=$b")->assertJsonPath('0.TrangThai', 'Trong');
+        $this->assertDatabaseHas('PHIEU_ORDER', ['MaOrder' => $o, 'TrangThai' => 'Da huy']);
+    }
+
+    public function test_cancel_finished()
+    {
+        $b = $this->branch();
+        $u = $this->identity($b, ['UC2.3']);
+        $this->signIn($u, $b);
+        $o = $this->order($this->table($b), $u['employee']);
+        $l = $this->orderLine($o, 'Hoan tat');
+        $s = $this->identity($b, ['UC2.3'], 'Giam sat');
+        $this->deleteJson("/api/orders/$o/items/$l", ['PhienBan' => 1, 'LyDo' => 'Khách trả món', 'MaNVDuyet' => $s['employee'], 'MatKhauNVDuyet' => $s['password']])->assertOk();
+    }
+
+    public function test_expired_booking()
+    {
+        $b = $this->branch();
+        $u = $this->identity($b, ['UC1.1']);
+        $this->signIn($u, $b);
+        $t = $this->table($b);
+        $id = $this->postJson('/api/reservations', ['HoTen' => 'An', 'SDT' => '0900000000', 'MaCS' => $b, 'MaBan' => [$t], 'MaNV' => $u['employee'], 'SoNguoi' => 2, 'ThoiGianDen' => now()->addMinute()->toDateTimeString(), 'ThoiGianKetThucDuKien' => now()->addHour()->toDateTimeString()])->assertCreated()->json('MaDatBan');
+        $this->travel(125)->minutes();
+        $this->putJson("/api/reservations/$id/status", ['TrangThai' => 'Da xac nhan'])->assertUnprocessable();
+        $this->putJson("/api/reservations/$id/status", ['TrangThai' => 'Khach da den'])->assertUnprocessable();
+        $this->travelBack();
+    }
+
+    public function test_complaint_history()
+    {
+        $b = $this->branch();
+        $u = $this->identity($b, ['UC2.5']);
+        $this->signIn($u, $b);
+        $t = $this->table($b);
+        $table = DB::table('BAN')->where('MaBan', $t)->first();
+        $id = $this->postJson('/api/complaints', ['MaBan' => $t, 'MoTa' => 'Phản ánh về bàn'])->assertCreated()->json('data.MaKN');
+        $this->getJson('/api/complaints')->assertJsonPath('data.data.0.SoBan', $table->SoBan);
+        $s = $this->identity($b, ['UC2.5', 'UC1.2'], 'Giam sat');
+        $this->signIn($s, $b);
+        $this->putJson("/api/tables/$t", ['MaKV' => $table->MaKV, 'SoBan' => 'New-99', 'SoCho' => 10, 'TrangThai' => 'Trong'])->assertOk();
+        $this->getJson('/api/complaints')->assertJsonPath('data.data.0.MaKN', $id)->assertJsonPath('data.data.0.SoBan', $table->SoBan);
+    }
+
+    public function test_payroll_draft()
+    {
+        $b = $this->branch();
+        $u = $this->identity($b, ['UC6.4'], 'Nhan su');
+        $this->signIn($u, $b);
+        $m = now()->startOfMonth()->toDateString();
+        $e = $u['employee'];
+        DB::table('HOP_DONG')->insert(['MaNV' => $e, 'NgayBD' => $m, 'LoaiHD' => 'Test', 'LuongCoBan' => 100]);
+        $shift = DB::table('CA_LAM')->insertGetId(['TenCa' => 'Sáng', 'MaCS' => $b, 'GioVao' => '08:00', 'GioRa' => '12:00'], 'MaCa');
+        DB::table('CHAM_CONG')->insert(['MaNV' => $e, 'MaCS' => $b, 'MaCa' => $shift, 'Ngay' => $m, 'GioVao' => "$m 08:00", 'GioRa' => "$m 12:00"]);
+        $url = '/api/hr/payrolls/generate';
+        $body = ['MaCS' => $b, 'KyLuong' => $m];
+        $this->postJson($url, $body)->assertCreated()->assertJsonPath('SoLuongTaoMoi', 1);
+        DB::table('HOP_DONG')->where('MaNV', $e)->update(['LuongCoBan' => 200]);
+        $this->postJson($url, $body)->assertCreated()->assertJsonPath('SoLuongCapNhat', 1);
+        $this->assertDatabaseHas('BANG_LUONG', ['MaNV' => $e, 'TrangThai' => 'Nhap', 'LuongCoBan' => 200]);
+    }
+
+    public function test_catalog_and_department()
+    {
+        $b = $this->branch();
+        $u = $this->identity($b, [], 'Quan tri he thong');
+        $this->signIn($u, $b);
+        $t = $this->table($b);
+        $o = $this->order($t, $u['employee']);
+        $l = $this->orderLine($o);
+        $m = DB::table('CHI_TIET_ORDER')->where('MaCTOrder', $l)->value('MaMon');
+        $d = DB::table('MON')->where('MaMon', $m)->value('MaDM');
+        DB::table('GIA_MON_CO_SO')->insert(['MaMon' => $m, 'MaCS' => $b, 'DonGia' => 10000, 'TrangThaiBan' => 'Dang ban']);
+        $body = ['TenDM' => 'Test', 'NoiCheBien' => 'Bar', 'TrangThai' => 'Ngung hoat dong'];
+        $this->putJson("/api/categories/$d", $body)->assertOk();
+        $this->getJson("/api/menu-items?MaCS=$b")->assertJsonPath('0.CoTheBan', false);
+        $request = ['MaMon' => $m, 'SoLuong' => 1, 'MaYeuCau' => Str::random(15)];
+        $this->postJson("/api/orders/$o/items", $request)->assertUnprocessable();
+        $body['TrangThai'] = 'Dang hoat dong';
+        $this->putJson("/api/categories/$d", $body)->assertOk();
+        $next = $this->postJson("/api/orders/$o/items", $request)->assertCreated()->json('MaCTOrder');
+        $this->postJson("/api/orders/$o/send")->assertOk();
+        $this->getJson("/api/bep-bar/orders?MaCS=$b&BoPhan=Bep")->assertJsonCount(1, 'data')->assertJsonPath('data.0.MaCTOrder', $l);
+        $this->getJson("/api/bep-bar/orders?MaCS=$b&BoPhan=Bar")->assertJsonCount(1, 'data')->assertJsonPath('data.0.MaCTOrder', $next);
+    }
+
+    public function test_stale_order_quantity()
+    {
+        $b = $this->branch();
+        $u = $this->identity($b, ['UC2.3']);
+        $this->signIn($u, $b);
+        $t = $this->table($b);
+        $o = $this->order($t, $u['employee']);
+        $l = $this->orderLine($o);
+        $url = "/api/orders/$o/items/$l";
+        $this->putJson($url, ['PhienBan' => 1, 'LyDo' => 'Sửa', 'SoLuong' => 2, 'GhiChu' => 'không cay'])->assertOk();
+        $this->putJson($url, ['PhienBan' => 1, 'LyDo' => 'Sửa', 'SoLuong' => 2, 'GhiChu' => null])->assertConflict();
+        $this->assertDatabaseHas('CHI_TIET_ORDER', ['MaCTOrder' => $l, 'SoLuong' => 2, 'GhiChu' => 'không cay']);
+    }
+
+    public function test_split_then_merge_preserves_total_and_quantity(): void
+    {
+        [$b, $t, $o, $l, $a, $h] = $this->sale(quantity: 3);
+        $detail = DB::table('CT_HOA_DON')->where('MaHD', $h)->value('MaCTHD');
+        $url = "/api/cashier/invoices/$h";
+        $split = $this->postJson("$url/split", $a + [
+            'items' => [['MaCTHD' => $detail, 'SoLuongTach' => 1]],
+        ])->assertOk()->json('MaHD');
+        $this->assertDatabaseHas('HOA_DON', ['MaHD' => $split, 'TongTien' => 10000]);
+        $this->assertDatabaseHas('HOA_DON', ['MaHD' => $h, 'TongTien' => 20000]);
+        $this->postJson("$url/merge", $a + ['MaHDNguon' => [$split]])->assertOk();
+        $this->assertDatabaseHas('CT_HOA_DON', ['MaHD' => $h, 'MaCTOrder' => $l, 'SoLuong' => 3]);
+        $this->assertDatabaseHas('HOA_DON', ['MaHD' => $h, 'TongTien' => 30000]);
+    }
+
+    public function test_split_everything()
+    {
+        [$b, $t, $o, $l, $a, $h] = $this->sale();
+        $d = DB::table('CT_HOA_DON')->where('MaHD', $h)->value('MaCTHD');
+        $this->postJson("/api/cashier/invoices/$h/split", $a+['items' => [['MaCTHD' => $d, 'SoLuongTach' => 1]]])->assertUnprocessable();
+        $this->assertDatabaseHas('CT_HOA_DON', ['MaHD' => $h, 'SoLuong' => 1]);
+        $this->assertDatabaseHas('HOA_DON', ['MaHD' => $h, 'TrangThai' => 'Dang mo', 'TongTien' => 10000]);
+    }
+
+    public function test_expired_lot_warning()
+    {
+        $b = $this->branch();
+        $u = $this->identity($b, ['UC4.1', 'UC4.3'], 'Kho');
+        $this->signIn($u, $b);
+        $s = DB::table('NHA_CUNG_CAP')->insertGetId(['TenNCC' => 'Supplier'], 'MaNCC');
+        $i = DB::table('NGUYEN_LIEU')->insertGetId(['TenNL' => 'Test', 'DonViTinh' => 'kg', 'TonToiThieu' => 2], 'MaNL');
+        $pn = DB::table('PHIEU_NHAP_KHO')->insertGetId(['MaNV' => $u['employee'], 'MaNCC' => $s, 'MaCS' => $b, 'NgayNhap' => now()->subWeek(), 'TrangThai' => 'Da xac nhan'], 'MaPN');
+        DB::table('CT_PHIEU_NHAP')->insert(['MaPN' => $pn, 'MaNL' => $i, 'SoLuongNhap' => 5, 'SoLuongCon' => 5, 'DonGia' => 100, 'HanSuDung' => now()->subDay()]);
+        $this->getJson("/api/inventory/dashboard?MaCS=$b")->assertOk()->assertJsonPath('SoNguyenLieuCanNhap', 1);
+        $this->postJson('/api/inventory/issues', ['MaCS' => $b, 'MaNV' => $u['employee'], 'BoPhanNhan' => 'Bep', 'items' => [['MaNL' => $i, 'SoLuongXuat' => 1]]])->assertUnprocessable();
+        $cook = $this->identity($b, ['UC4.5'], 'Bep');
+        $this->signIn($cook, $b);
+        $line = $this->orderLine($this->order($this->table($b), $cook['employee']));
+        $menu = DB::table('CHI_TIET_ORDER')->where('MaCTOrder', $line)->value('MaMon');
+        DB::table('DINH_MUC')->insert(['MaMon' => $menu, 'MaNL' => $i, 'DinhLuong' => 250, 'DonViTinh' => 'g']);
+        $url = "/api/inventory/recipes?MaCS=$b&MaMon=$menu";
+        $this->getJson($url)->assertOk()->assertJsonPath('0.GiaVon', null);
+        DB::table('CT_PHIEU_NHAP')->insert(['MaPN' => $pn, 'MaNL' => $i, 'SoLuongNhap' => 1, 'SoLuongCon' => 1, 'DonGia' => 200, 'HanSuDung' => now()->addDay()]);
+        $this->getJson($url)->assertOk()->assertJsonPath('0.GiaVon', 50);
+    }
+
+    public function test_unpaid_promotion_report()
+    {
+        [$b, $t, $o, $l, $a, $h] = $this->sale();
+        $id = DB::table('KHUYEN_MAI')->insertGetId(['TenKM' => 'Test', 'HinhThuc' => 'So tien', 'GiaTri' => 5000, 'NganSach' => 100000, 'NgayBD' => now()->subDay(), 'NgayKT' => now()->addDay(), 'TrangThai' => 'Dang ap dung', 'MaNV' => $a['MaNV']], 'MaKM');
+        DB::table('KHUYEN_MAI')->where('MaKM', $id)->update(['DonToiThieu' => 11000]);
+        $this->postJson("/api/cashier/invoices/$h/promotions", ['MaKM' => $id])->assertUnprocessable();
+        DB::table('KHUYEN_MAI')->where('MaKM', $id)->update(['DonToiThieu' => 10000]);
+        $this->postJson("/api/cashier/invoices/$h/promotions", ['MaKM' => $id])->assertOk();
+        $this->assertDatabaseHas('HOA_DON', ['MaHD' => $h, 'TrangThai' => 'Dang mo']);
+        $this->getJson("/api/finance/promotion-performance?MaCS=$b")->assertOk()->assertJsonPath('data.0.SoHoaDon', 0);
+        $this->cash($h, $a, 5000);
+        $result = $this->getJson("/api/finance/promotion-performance?MaCS=$b")->assertOk()->assertJsonPath('data.0.SoHoaDon', 1);
+        $this->assertEquals(5000, $result->json('data.0.ChenhDoanhThu'));
     }
 }

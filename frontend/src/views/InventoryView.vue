@@ -104,7 +104,7 @@ const filteredSuppliers = computed(() => {
 })
 
 const lowStockItems = computed(() => stock.value.filter(item =>
-  item.TrangThai === 'Dang su dung' && Number(item.TonHienTai) < Number(item.TonToiThieu)
+  item.TrangThai === 'Dang su dung' && Number(item.KhaDung) < Number(item.TonToiThieu)
 ))
 
 function money(value) {
@@ -218,7 +218,7 @@ async function loadAll(opening = false) {
     ['receipts', receipts, '/inventory/receipts', can('UC4.2'), params],
     ['issues', issues, '/inventory/issues', can('UC4.3'), params],
     ['stocktakes', stocktakes, '/inventory/stocktakes', can('UC4.4'), params],
-    ['recipes', recipes, '/inventory/recipes', can('UC4.5')],
+    ['recipes', recipes, '/inventory/recipes', can('UC4.5'), params],
     ['employees', employees, '/employees', can('UC4.2','UC4.3','UC4.4','UC4.7'), params],
   ].filter(item => item[3]).sort(([a], [b]) => Number(b === activeTab.value) - Number(a === activeTab.value))
   pendingLists.value = new Set(lists.map(([key]) => key))
@@ -659,7 +659,7 @@ useResume(async () => {
             <tr v-else-if="!lowStockItems.length"><td colspan="5" class="empty-state">Không có nguyên liệu nào dưới mức tồn tối thiểu.</td></tr>
             <tr v-for="item in visibleRows" :key="item.MaNL">
               <td><strong>{{ item.TenNL }}</strong></td><td>{{ item.DonViTinh }}</td>
-              <td class="price-cell">{{ quantity(item.TonHienTai) }}</td><td>{{ quantity(item.TonToiThieu) }}</td>
+              <td class="price-cell">{{ quantity(item.TonHienTai) }}<small class="block">Dùng được {{ quantity(item.KhaDung) }}</small></td><td>{{ quantity(item.TonToiThieu) }}</td>
               <td><span class="tag planned">Cần bổ sung</span></td>
             </tr>
           </tbody>
@@ -689,7 +689,7 @@ useResume(async () => {
           <tr v-else-if="!filteredIngredients.length"><td colspan="7" class="empty-state">Chưa có nguyên liệu phù hợp.</td></tr>
           <tr v-for="item in visibleRows" :key="item.MaNL">
             <td class="code-cell">#{{ item.MaNL }}</td><td><strong>{{ item.TenNL }}</strong></td><td>{{ item.DonViTinh }}</td>
-            <td :class="item.CanhBao ? 'price-cell inventory-low' : ''">{{ quantity(item.TonHienTai) }}</td>
+            <td :class="item.CanhBao ? 'price-cell inventory-low' : ''">{{ quantity(item.TonHienTai) }}<small class="block">Dùng được {{ quantity(item.KhaDung) }}</small></td>
             <td>{{ quantity(item.TonToiThieu) }}</td><td><span :class="statusClass(item.TrangThai)">{{ item.TrangThai === 'Dang su dung' ? 'Đang sử dụng' : 'Ngừng sử dụng' }}</span></td>
             <td><div class="actions"><button class="text-btn" @click="openIngredient(item)">Sửa</button><button v-if="item.TrangThai === 'Dang su dung'" class="text-btn danger-text" @click="disableIngredient(item)">Ngừng</button></div></td>
           </tr>
@@ -817,7 +817,9 @@ useResume(async () => {
           <tr v-if="loadingList && !visibleRows.length"><td colspan="6" class="empty-state">Đang tải dữ liệu…</td></tr>
           <tr v-else-if="!recipes.length"><td colspan="6" class="empty-state">Chưa có món đang bán để thiết lập định mức.</td></tr>
           <tr v-for="item in visibleRows" :key="item.MaMon">
-            <td><strong>{{ item.TenMon }}</strong></td><td>{{ item.TenDM }}</td><td>{{ item.NoiCheBien === 'Bep' ? 'Bếp' : 'Bar' }}</td><td>{{ item.ingredients?.length || 0 }}</td>
+            <td><strong>{{ item.TenMon }}</strong></td><td>{{ item.TenDM }}</td><td>{{ item.NoiCheBien === 'Bep' ? 'Bếp' : 'Bar' }}</td><td>{{ item.ingredients?.length || 0 }}
+              <small class="block">{{ item.GiaVon == null ? 'Chưa đủ lô hoặc định mức phù hợp' : 'Giá vốn FIFO ước tính ' + money(item.GiaVon) }}</small>
+            </td>
             <td>{{ item.ingredients?.map(line => `${line.TenNL}: ${quantity(line.DinhLuong)} ${line.DonViTinh}`).join(' · ') || 'Chưa thiết lập' }}</td>
             <td><button class="text-btn" @click="openRecipe(item)">Thiết lập</button></td>
           </tr>

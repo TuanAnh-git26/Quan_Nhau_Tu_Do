@@ -188,6 +188,8 @@ class CashierController extends Controller
                 ->where('TrangThai', 'Cho xac nhan')->lockForUpdate()->first()) {
                 throw ValidationException::withMessages(['MaOrders' => 'Món đang chờ nguyên liệu. Hãy xử lý trước khi lập hóa đơn.']);
             }
+            abort_if($lines->contains(fn ($line) => $line->TrangThaiMon !== 'Hoan tat'), 422,
+                'Còn món chưa hoàn tất. Hãy hoàn tất hoặc hủy món trước khi lập hóa đơn.');
             $invoiceLines = [];
             $total = 0.0;
             foreach ($lines as $line) {
@@ -373,7 +375,7 @@ class CashierController extends Controller
             ->whereDate('NgayBD', '<=', $today)
             ->whereDate('NgayKT', '>=', $today)
             ->orderBy('NgayKT')
-            ->get(['MaKM', 'TenKM', 'HinhThuc', 'GiaTri', 'NgayBD', 'NgayKT', 'NganSach', 'TrangThai']);
+            ->get(['MaKM', 'TenKM', 'HinhThuc', 'GiaTri', 'NgayBD', 'NgayKT', 'NganSach', 'TrangThai', 'DonToiThieu']);
 
         // Chỉ chương trình đang áp dụng mới được thu ngân sử dụng (không gồm Nhap/Cho duyet/Ket thuc/Da huy).
         $active = $rows->filter(fn ($row) => $row->TrangThai === self::PROMOTION_ACTIVE)->values();
@@ -411,6 +413,7 @@ class CashierController extends Controller
             $total = (float) DB::table('CT_HOA_DON')->where('MaHD', $id)->sum('ThanhTien');
             $promotionDiscount = (float) DB::table('AP_DUNG_KM')->where('MaHD', $id)->sum('SoTienGiam');
             $manualDiscount = max(0, (float) $invoice->GiamGia - $promotionDiscount);
+            abort_if($total < $promotion->DonToiThieu, 422, 'Hóa đơn chưa đạt giá trị tối thiểu của khuyến mãi.');
             $value = (float) $promotion->GiaTri;
             $form = mb_strtolower(trim((string) $promotion->HinhThuc));
             $discount = (str_contains($form, '%') || str_contains($form, 'phan tram') || str_contains($form, 'percent'))
@@ -421,6 +424,7 @@ class CashierController extends Controller
                 throw ValidationException::withMessages(['MaKM' => 'Giá trị khuyến mãi không hợp lệ hoặc vượt tổng tiền hóa đơn.']);
             }
 
+            $this->checkBalance($id, $total - $manualDiscount - $promotionDiscount - $discount);
             if ((float) $promotion->NganSach > 0) {
                 $usedBudget = (float) DB::table('AP_DUNG_KM')->where('MaKM', $data['MaKM'])->sum('SoTienGiam');
                 if ($usedBudget + $discount > (float) $promotion->NganSach) {
@@ -512,6 +516,7 @@ class CashierController extends Controller
 
             $total = (float) DB::table('CT_HOA_DON')->where('MaHD', $id)->sum('ThanhTien');
             $promotionDiscount = (float) DB::table('AP_DUNG_KM')->where('MaHD', $id)->sum('SoTienGiam');
+            $this->checkBalance($id, $total - $manual - $promotionDiscount);
             if ($manual + $promotionDiscount > $total) {
                 throw ValidationException::withMessages(['SoTienGiam' => 'Tổng giảm giá vượt quá tổng tiền hóa đơn.']);
             }
@@ -571,6 +576,8 @@ class CashierController extends Controller
                 throw ValidationException::withMessages(['SoTien' => 'Số tiền vượt quá phần còn có thể tạo giao dịch. Hãy tải lại hóa đơn.']);
             }
 
+            $receivedAt = now();
+            $this->requireOpenShift($invoice, $receivedAt);
             $isCash = $this->isCashMethod($method);
             $paymentId = DB::table('THANH_TOAN')->insertGetId([
                 'MaHD' => $id,
@@ -578,7 +585,7 @@ class CashierController extends Controller
                 'MaGiaoDichCong' => null,
                 'HinhThuc' => $method,
                 'SoTien' => round((float) $data['SoTien'], 2),
-                'ThoiGian' => now(),
+                'ThoiGian' => $receivedAt,
                 'TrangThaiGD' => $isCash ? self::PAYMENT_SUCCESS : self::PAYMENT_PENDING,
                 'MaNV' => $data['MaNV'],
             ], 'MaTT');
@@ -639,7 +646,9 @@ class CashierController extends Controller
             }
 
             $invoice = DB::table('HOA_DON')->where('MaHD', $payment->MaHD)->lockForUpdate()->first();
+            if ($invoice && $data['TrangThaiGD'] === self::PAYMENT_SUCCESS) $this->assertInvoiceOpen($invoice);
             abort_unless($invoice, 404, 'Không tìm thấy hóa đơn của giao dịch.');
+            $this->requireOpenShift($invoice, Carbon::parse($payment->ThoiGian));
             $branchId = $this->invoiceBranchId((int) $payment->MaHD);
             $this->assertEmployeeForBranch((int) $data['MaNV'], $branchId);
 
@@ -732,6 +741,8 @@ class CashierController extends Controller
             }
 
             $this->recalculateInvoice($id);
+            abort_unless(DB::table('CT_HOA_DON')->where('MaHD', $id)->exists(), 422,
+                'Cần giữ lại ít nhất một món trên hóa đơn gốc.');
             $this->recalculateInvoice($newInvoiceId);
             $this->writeLog('Tach hoa don', 'HOA_DON', "Tách hóa đơn #{$id} thành hóa đơn mới #{$newInvoiceId}.");
 
@@ -853,6 +864,8 @@ class CashierController extends Controller
             'MaCS' => ['required', 'integer', 'exists:CO_SO,MaCS'],
             'MaCa' => ['required', 'integer', 'exists:CA_LAM,MaCa'],
             'NgayCa' => ['required', 'date'],
+            'KiemLai' => ['nullable','integer'],
+            'DauVetThu' => ['nullable','string','size:64'],
             'TienMatDuKien' => ['sometimes', 'numeric', 'min:0'],
             'TienMatThucTe' => ['required', 'numeric', 'min:0'],
             'MaNVBanGiao' => ['required', 'integer', 'exists:NHAN_VIEN,MaNV'],
@@ -867,18 +880,22 @@ class CashierController extends Controller
             $existing = DB::table('BAO_CAO_CUOI_CA')->where('MaCS', $data['MaCS'])
                 ->where('MaCa', $data['MaCa'])->whereDate('NgayCa', $data['NgayCa'])
                 ->lockForUpdate()->first();
-            if ($existing) {
+            if (($existing && ($existing->TrangThai !== 'Cho doi soat' || (int)($data['KiemLai'] ?? 0) !== (int)$existing->MaBC))
+                || (!$existing && !empty($data['KiemLai']))) {
                 throw ValidationException::withMessages(['NgayCa' => 'Ca này đã có báo cáo bàn giao.']);
             }
 
             $summary = $this->buildShiftSummary((int) $data['MaCS'], (int) $data['MaCa'], $data['NgayCa']);
+            abort_if(isset($data['DauVetThu']) && $data['DauVetThu'] !== $summary['DauVetThu'], 409,
+                'Giao dịch đã thay đổi. Tải lại tổng ca và kiểm đếm lại.');
             if (isset($data['TienMatDuKien']) && round((float) $data['TienMatDuKien'], 2) !== $summary['TienMatHeThong']) {
                 throw ValidationException::withMessages(['TienMatDuKien' => 'Tiền mặt đã thay đổi. Hãy tải số liệu ca và kiểm đếm lại.']);
             }
             $actualCash = round((float) $data['TienMatThucTe'], 2);
             $cashDifference = round($actualCash - (float) $summary['TienMatHeThong'], 2);
 
-            $reportId = DB::table('BAO_CAO_CUOI_CA')->insertGetId([
+            $values = [
+                'DauVetThu' => $summary['DauVetThu'],
                 'NgayCa' => $data['NgayCa'],
                 'MaCS' => $data['MaCS'],
                 'MaCa' => $data['MaCa'],
@@ -887,13 +904,21 @@ class CashierController extends Controller
                 'ChenhLech' => $cashDifference,
                 'MaNVBanGiao' => $data['MaNVBanGiao'],
                 'TrangThai' => 'Cho doi soat',
-            ], 'MaBC');
+            ];
+            if ($existing) {
+                $reportId = $existing->MaBC;
+                $this->writeLog('Kiem dem lai', 'BAO_CAO_CUOI_CA', "Bản cũ #$reportId: ".json_encode($existing, JSON_UNESCAPED_UNICODE));
+                DB::table('BAO_CAO_CUOI_CA')->where('MaBC', $reportId)->update($values);
+            } else {
+                $reportId = DB::table('BAO_CAO_CUOI_CA')->insertGetId($values, 'MaBC');
+            }
 
             $range = $this->shiftDateRange($shift, $data['NgayCa']);
             $invoiceIds = DB::table('THANH_TOAN as tt')
                 ->join('HOA_DON as hd', 'hd.MaHD', '=', 'tt.MaHD')
                 ->where('hd.MaCa', $data['MaCa'])
-                ->whereBetween('tt.ThoiGian', [$range['start'], $range['end']])
+                ->where('tt.ThoiGian', '>=', $range['from'])
+                ->where('tt.ThoiGian', '<', $range['until'])
                 ->distinct()->pluck('hd.MaHD')->all();
 
             if ($invoiceIds) {
@@ -917,7 +942,10 @@ class CashierController extends Controller
             'MaNV' => ['required', 'integer', 'exists:NHAN_VIEN,MaNV'],
         ]);
 
-        DB::transaction(function () use ($id, $data) {
+        $shiftId = DB::table('BAO_CAO_CUOI_CA')->where('MaBC', $id)->value('MaCa');
+        abort_unless($shiftId, 404, 'Không tìm thấy báo cáo cuối ca.');
+        DB::transaction(function () use ($id, $data, $shiftId) {
+            DB::table('CA_LAM')->where('MaCa', $shiftId)->lockForUpdate()->first();
             $report = DB::table('BAO_CAO_CUOI_CA')->where('MaBC', $id)->lockForUpdate()->first();
             abort_unless($report, 404, 'Không tìm thấy báo cáo cuối ca.');
             if ($report->TrangThai === 'Da doi soat') {
@@ -930,6 +958,10 @@ class CashierController extends Controller
                 throw ValidationException::withMessages(['TrangThai' => 'Còn giao dịch thẻ/QR đang chờ xác minh; chưa thể chốt đối soát.']);
             }
 
+            abort_if($report->DauVetThu !== $summary['DauVetThu']
+                || round($report->TienMat - $report->ChenhLech, 2) !== $summary['TienMatHeThong']
+                || (float)$report->KhongTienMat !== $summary['KhongTienMatHeThong'], 409,
+                'Số liệu đã thay đổi hoặc thiếu dấu vết. Hãy tải tổng ca và bàn giao lại.');
             DB::table('BAO_CAO_CUOI_CA')->where('MaBC', $id)->update(['TrangThai' => 'Da doi soat']);
             $this->writeLog('Xac nhan doi soat ca', 'BAO_CAO_CUOI_CA', "Xác nhận đối soát báo cáo #{$id} bởi nhân viên #{$data['MaNV']}.");
         });
@@ -947,8 +979,21 @@ class CashierController extends Controller
         return json_decode($response->getContent(), true) ?? [];
     }
 
+    private function checkBalance(int $id, float $payable): void
+    {
+        $reserved = DB::table('THANH_TOAN')->where('MaHD', $id)
+            ->whereIn('TrangThaiGD', [self::PAYMENT_SUCCESS, self::PAYMENT_PENDING])
+            ->lockForUpdate()->get(['SoTien'])->sum('SoTien');
+        abort_if(round($reserved, 2) > round($payable, 2), 422,
+            'Giảm giá vượt phần còn lại sau khi trừ tiền đã thu và đang chờ xác minh.');
+    }
+
     private function assertInvoiceOpen(object $invoice): void
     {
+        // Existing installations may already have open bills for unfinished orders.
+        abort_if(DB::table('CT_HOA_DON as h')->join('CHI_TIET_ORDER as c', 'c.MaCTOrder','=','h.MaCTOrder')
+            ->where('h.MaHD', $invoice->MaHD)->where('c.TrangThaiMon','<>','Hoan tat')->exists(),
+            422, 'Chờ Bếp/Bar hoàn tất trước khi xử lý hóa đơn.');
         if ($invoice->TrangThai !== self::INVOICE_OPEN) {
             throw ValidationException::withMessages(['TrangThai' => 'Hóa đơn đã chốt, đã hủy hoặc đã gộp; không thể chỉnh sửa.']);
         }
@@ -1100,7 +1145,7 @@ class CashierController extends Controller
         }
     }
 
-    private function buildShiftSummary(int $branchId, int $shiftId, string $shiftDate): array
+    public function buildShiftSummary(int $branchId, int $shiftId, string $shiftDate): array
     {
         $shift = DB::table('CA_LAM')->where('MaCa', $shiftId)->where('MaCS', $branchId)->first();
         abort_unless($shift, 404, 'Ca làm không thuộc cơ sở đã chọn.');
@@ -1109,7 +1154,8 @@ class CashierController extends Controller
         $payments = DB::table('THANH_TOAN as tt')
             ->join('HOA_DON as hd', 'hd.MaHD', '=', 'tt.MaHD')
             ->where('hd.MaCa', $shiftId)
-            ->whereBetween('tt.ThoiGian', [$range['start'], $range['end']])
+            ->where('tt.ThoiGian', '>=', $range['from'])
+            ->where('tt.ThoiGian', '<', $range['until'])
             ->whereExists(function ($sub) use ($branchId) {
                 $sub->selectRaw('1')->from('CT_HOA_DON as cthd')
                     ->join('CHI_TIET_ORDER as cto', 'cto.MaCTOrder', '=', 'cthd.MaCTOrder')
@@ -1117,9 +1163,9 @@ class CashierController extends Controller
                     ->join('BAN as b', 'b.MaBan', '=', 'po.MaBan')
                     ->join('KHU_VUC as kv', 'kv.MaKV', '=', 'b.MaKV')
                     ->whereColumn('cthd.MaHD', 'hd.MaHD')
-                    ->where('kv.MaCS', $branchId);
+                    ->whereRaw('COALESCE(po.MaCSLap,kv.MaCS) = ?', [$branchId]);
             })
-            ->get(['tt.MaTT', 'tt.MaHD', 'tt.HinhThuc', 'tt.SoTien', 'tt.ThoiGian', 'tt.TrangThaiGD']);
+            ->orderBy('tt.MaTT')->get(['tt.MaTT', 'tt.MaHD', 'tt.HinhThuc', 'tt.SoTien', 'tt.ThoiGian', 'tt.TrangThaiGD']);
 
         $cash = 0.0;
         $nonCash = 0.0;
@@ -1151,6 +1197,9 @@ class CashierController extends Controller
             'NgayCa' => $shiftDate,
             'BatDau' => $range['start']->toDateTimeString(),
             'KetThuc' => $range['end']->toDateTimeString(),
+            'DauVetThu' => hash('sha256', $payments->toJson()),
+            'KiemLai' => DB::table('BAO_CAO_CUOI_CA')->where('MaCa',$shiftId)->whereDate('NgayCa',$shiftDate)
+                ->where('TrangThai','Cho doi soat')->value('MaBC'),
             'TienMatHeThong' => round($cash, 2),
             'KhongTienMatHeThong' => round($nonCash, 2),
             'TongThuThanhCong' => round($cash + $nonCash, 2),
@@ -1161,12 +1210,27 @@ class CashierController extends Controller
         ];
     }
 
+    private function requireOpenShift(object $invoice, Carbon $time): void
+    {
+        if (!$invoice->MaCa) return;
+        $shift = DB::table('CA_LAM')->where('MaCa', $invoice->MaCa)->lockForUpdate()->first();
+        $day = $time->copy();
+        if ($shift->GioRa <= $shift->GioVao && $day->format('H:i:s') < $shift->GioVao) {
+            $day->subDay();
+        }
+        abort_if(DB::table('BAO_CAO_CUOI_CA')->where('MaCa', $invoice->MaCa)
+            ->whereDate('NgayCa', $day->toDateString())->where('TrangThai', 'Da doi soat')
+            ->lockForUpdate()->first(), 409, 'Ca đã đối soát. Liên hệ kế toán để kiểm tra giao dịch.');
+    }
+
     private function shiftDateRange(object $shift, string $shiftDate): array
     {
         $start = Carbon::parse($shiftDate . ' ' . $shift->GioVao);
         $end = Carbon::parse($shiftDate . ' ' . $shift->GioRa);
         if ($end->lessThanOrEqualTo($start)) $end->addDay();
-        return ['start' => $start, 'end' => $end];
+        // MaCa identifies the shift. Include late receipts once, even past scheduled hours.
+        $from = $shift->GioRa <= $shift->GioVao ? $start->copy() : $start->copy()->startOfDay();
+        return ['start' => $start, 'end' => $end, 'from' => $from, 'until' => $from->copy()->addDay()];
     }
 
     private function writeLog(string $action, string $entity, string $details): void

@@ -102,6 +102,7 @@ class FinanceController extends Controller
         $d = $request->validate([
             'TenKM' => 'required|string|max:180',
             'HinhThuc' => ['required', Rule::in(['Phan tram', 'So tien'])],
+            'DonToiThieu' => 'sometimes|numeric|min:0|max:999999999999',
             'GiaTri' => 'required|numeric|gt:0',
             'NgayBD' => 'required|date', 'NgayKT' => 'required|date|after_or_equal:NgayBD',
             'NganSach' => 'required|numeric|min:0',
@@ -126,6 +127,7 @@ class FinanceController extends Controller
         $d = $request->validate([
             'TenKM' => 'required|string|max:180',
             'HinhThuc' => ['required', Rule::in(['Phan tram', 'So tien'])],
+            'DonToiThieu' => 'sometimes|numeric|min:0|max:999999999999',
             'GiaTri' => 'required|numeric|gt:0',
             'NgayBD' => 'required|date', 'NgayKT' => 'required|date|after_or_equal:NgayBD',
             'NganSach' => 'required|numeric|min:0',
@@ -215,13 +217,32 @@ class FinanceController extends Controller
 
     public function promotionPerformance(Request $request)
     {
-        return response()->json(DB::table('KHUYEN_MAI as km')
-            ->leftJoin('AP_DUNG_KM as ap', 'ap.MaKM', '=', 'km.MaKM')
-            ->select('km.MaKM', 'km.TenKM', 'km.NganSach', 'km.TrangThai',
-                DB::raw('COUNT(ap.MaHD) as SoHoaDon'),
-                DB::raw('COALESCE(SUM(ap.SoTienGiam), 0) as TongDaGiam'))
-            ->groupBy('km.MaKM', 'km.TenKM', 'km.NganSach', 'km.TrangThai')
-            ->orderByDesc('TongDaGiam')->get());
+        $branch = $request->validate(['MaCS'=>'required|integer|exists:CO_SO,MaCS'])['MaCS'];
+        $paid = DB::table('HOA_DON as h')->where('h.TrangThai','Da thanh toan')
+            ->whereExists(fn ($q) => $q->selectRaw('1')->from('CT_HOA_DON as ct')
+                ->join('CHI_TIET_ORDER as c','c.MaCTOrder','=','ct.MaCTOrder')
+                ->join('PHIEU_ORDER as o','o.MaOrder','=','c.MaOrder')
+                ->join('BAN as b','b.MaBan','=','o.MaBan')->join('KHU_VUC as k','k.MaKV','=','b.MaKV')
+                ->whereColumn('ct.MaHD','h.MaHD')->whereRaw('COALESCE(o.MaCSLap,k.MaCS) = ?',[$branch]));
+        $usage = (clone $paid)->join('AP_DUNG_KM as ap','ap.MaHD','=','h.MaHD')
+            ->selectRaw('ap.MaKM, COUNT(DISTINCT h.MaHD) as SoHoaDon, SUM(ap.SoTienGiam) as TongDaGiam, SUM(h.TongTien-h.GiamGia) as DoanhThuKM')
+            ->groupBy('ap.MaKM');
+        $page = DB::table('KHUYEN_MAI as km')->leftJoinSub($usage,'u','u.MaKM','=','km.MaKM')
+            ->select('km.MaKM','km.TenKM','km.NganSach','km.TrangThai','km.NgayBD','km.NgayKT')
+            ->selectRaw('COALESCE(u.SoHoaDon,0) as SoHoaDon, COALESCE(u.TongDaGiam,0) as TongDaGiam, COALESCE(u.DoanhThuKM,0) as DoanhThuKM')
+            ->orderByDesc('TongDaGiam')->orderByDesc('km.MaKM')->paginate(10);
+        // Compare branch net sales in equal windows. This is not causal attribution.
+        foreach ($page as $row) {
+            $row->ChenhDoanhThu = null;
+            $start = \Carbon\Carbon::parse($row->NgayBD)->startOfDay();
+            $end = \Carbon\Carbon::parse($row->NgayKT)->endOfDay()->min(now());
+            if ($start->gt($end) || !$row->SoHoaDon) continue;
+            $before = $start->copy()->subSeconds($end->getTimestamp() - $start->getTimestamp() + 1);
+            $row->ChenhDoanhThu = (clone $paid)->whereBetween('h.NgayLap',[$before,$end])
+                ->selectRaw('SUM((CASE WHEN h.NgayLap >= ? THEN 1 ELSE -1 END)*(h.TongTien-h.GiamGia)) as delta',[$start])
+                ->first()->delta;
+        }
+        return response()->json($page);
     }
 
     public function dashboard(Request $request)
@@ -259,14 +280,28 @@ class FinanceController extends Controller
         ]);
     }
 
-    public function reconciliation(Request $request)
+    public function reconciliation(Request $request, CashierController $cashier)
     {
         $d = $request->validate(['MaCS' => 'required|integer|exists:CO_SO,MaCS', 'from' => 'required|date', 'to' => 'required|date|after_or_equal:from']);
-        return response()->json(DB::table('BAO_CAO_CUOI_CA as bc')
+        $reports = DB::table('BAO_CAO_CUOI_CA as bc')
             ->join('CA_LAM as ca', 'ca.MaCa', '=', 'bc.MaCa')
             ->where('bc.MaCS', $d['MaCS'])->whereDate('bc.NgayCa', '>=', $d['from'])
             ->whereDate('bc.NgayCa', '<=', $d['to'])
             ->orderByDesc('bc.NgayCa')
-            ->get(['bc.*', 'ca.TenCa']));
+            ->orderByDesc('bc.MaBC')->paginate(10, ['bc.*', 'ca.TenCa']);
+        // Compare receipts with the invoice ledger separately from the cash count.
+        // Partial payments can span reports, so the difference is informational.
+        $ledger = DB::table('HOA_DON')->whereIn('MaBC', $reports->pluck('MaBC'))
+            ->where('TrangThai', 'Da thanh toan')->groupBy('MaBC')
+            ->selectRaw('MaBC, SUM(TongTien - GiamGia) as Net')->pluck('Net', 'MaBC');
+        foreach ($reports as $row) {
+            $pos = $cashier->buildShiftSummary($row->MaCS,$row->MaCa,$row->NgayCa);
+            $row->ThuPOS = $pos['TongThuThanhCong'];
+            $row->SoHoaDonDaThu = (float) ($ledger[$row->MaBC] ?? 0);
+            $row->LechSo = round($row->ThuPOS - $row->SoHoaDonDaThu, 2);
+            $row->LechPOS = round($row->TienMat + $row->KhongTienMat - $row->ThuPOS, 2);
+            $row->ChoXacMinh = $pos['GiaoDichChoDoiSoat'];
+        }
+        return response()->json($reports);
     }
 }

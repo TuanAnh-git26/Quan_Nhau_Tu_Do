@@ -389,6 +389,7 @@ Route::prefix('system')->group(function () {
     Route::put('/accounts/{id}', [SystemAdminController::class, 'updateAccount'])->middleware('uc:UC8.3');
     Route::post('/accounts/{id}/reset-password', [SystemAdminController::class, 'resetPassword'])->middleware('uc:UC8.3');
     Route::get('/audit', [SystemAdminController::class, 'audits'])->middleware('uc:UC8.4');
+    Route::get('/ticket-handlers', [SystemAdminController::class, 'ticketHandlers'])->middleware('uc:UC8.5');
     Route::get('/tickets', [SystemAdminController::class, 'tickets'])->middleware('uc:UC8.5');
     Route::post('/tickets', [SystemAdminController::class, 'createTicket'])->middleware('uc:UC8.5');
     Route::put('/tickets/{id}', [SystemAdminController::class, 'updateTicket'])->middleware('uc:UC8.5');

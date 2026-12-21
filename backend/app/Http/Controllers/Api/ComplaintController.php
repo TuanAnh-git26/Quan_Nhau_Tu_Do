@@ -46,8 +46,8 @@ class ComplaintController extends Controller
         $query = $this->scopedQuery($branchId)
             ->select(
                 'kn.MaKN', 'kn.MoTa', 'kn.TrangThai', 'kn.HuongXuLy',
-                'kn.ThoiGianTiepNhan', 'kn.MaBan', 'b.SoBan',
-                'kn.MaNV', 'nv.HoTen as NguoiTiepNhan', 'kv.TenKV', 'kv.MaCS'
+                'kn.ThoiGianTiepNhan', 'kn.MaBan', DB::raw('COALESCE(kn.SoBanLucNhan,b.SoBan) as SoBan'),
+                'kn.MaNV', 'nv.HoTen as NguoiTiepNhan', DB::raw('COALESCE(kn.KhuVucLucNhan,kv.TenKV) as TenKV'), 'kv.MaCS'
             )
             ->orderByDesc('kn.ThoiGianTiepNhan')
             ->orderByDesc('kn.MaKN');
@@ -59,7 +59,7 @@ class ComplaintController extends Controller
             $word = trim($data['q']);
             $query->where(function ($q) use ($word) {
                 $q->where('kn.MoTa', 'like', "%{$word}%")
-                    ->orWhere('b.SoBan', 'like', "%{$word}%");
+                    ->orWhereRaw('COALESCE(kn.SoBanLucNhan,b.SoBan) like ?', ["%{$word}%"]);
             });
         }
 
@@ -90,7 +90,7 @@ class ComplaintController extends Controller
                 ->join('KHU_VUC as kv', 'kv.MaKV', '=', 'b.MaKV')
                 ->where('b.MaBan', $data['MaBan'])
                 ->lockForUpdate()
-                ->first(['b.MaBan', 'kv.MaCS']);
+                ->first(['b.MaBan', 'kv.MaCS','b.SoBan','kv.TenKV']);
 
             if (!$table || (int) $table->MaCS !== $branchId) {
                 throw ValidationException::withMessages([
@@ -108,6 +108,8 @@ class ComplaintController extends Controller
 
             $id = DB::table('PHIEU_KHIEU_NAI')->insertGetId([
                 'MaBan' => $data['MaBan'],
+                'SoBanLucNhan' => $table->SoBan,
+                'KhuVucLucNhan' => $table->TenKV,
                 'MaNV' => $employeeId,
                 'MoTa' => trim($data['MoTa']),
                 'TrangThai' => 'Moi tiep nhan',

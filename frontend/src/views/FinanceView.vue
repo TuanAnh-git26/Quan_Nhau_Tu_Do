@@ -45,13 +45,13 @@ const err = e => Object.values(e?.response?.data?.errors || {}).flat().join(' ')
 const columns = computed(() => ({
   vouchers: [['MaPhieuThuChi', 'Mã phiếu'], ['Loai', 'Loại'], ['NgayLap', 'Ngày lập'], ['NoiDung', 'Nội dung'], ['SoTien', 'Số tiền'], ['NguoiLap', 'Người lập'], ['TrangThai', 'Trạng thái']],
   promotions: [['MaKM', 'Mã'], ['TenKM', 'Chương trình'], ['HinhThuc', 'Hình thức'], ['GiaTri', 'Giá trị'], ['NgayBD', 'Bắt đầu'], ['NgayKT', 'Kết thúc'], ['NganSach', 'Ngân sách'], ['TrangThai', 'Trạng thái']],
-  performance: [['MaKM', 'Mã'], ['TenKM', 'Chương trình'], ['SoHoaDon', 'Hóa đơn'], ['TongDaGiam', 'Đã giảm'], ['NganSach', 'Ngân sách']],
+  performance: [['MaKM', 'Mã'], ['TenKM', 'Chương trình'], ['SoHoaDon', 'Đã thanh toán'], ['DoanhThuKM','Doanh thu hóa đơn ưu đãi'], ['ChenhDoanhThu','Chênh doanh thu cơ sở'], ['TongDaGiam', 'Đã giảm'], ['NganSach', 'Ngân sách']],
   budgets: [['MaKHNS', 'Mã'], ['TenKH', 'Kế hoạch'], ['KyKeHoach', 'Kỳ'], ['SoTien', 'Ngân sách'], ['TrangThai', 'Trạng thái']],
-  reconciliation: [['MaBC', 'Báo cáo'], ['NgayCa', 'Ngày'], ['TenCa', 'Ca'], ['TienMat', 'Tiền mặt'], ['KhongTienMat', 'Không tiền mặt'], ['ChenhLech', 'Chênh lệch'], ['TrangThai', 'Trạng thái']],
+  reconciliation: [['MaBC', 'Báo cáo'], ['NgayCa', 'Ngày'], ['TenCa', 'Ca'], ['TienMat', 'Tiền mặt'], ['KhongTienMat', 'Không tiền mặt'], ['ChenhLech', 'Lệch khi bàn giao'], ['ThuPOS','Thu POS'], ['LechPOS','Bàn giao − POS'], ['SoHoaDonDaThu','Tiền HĐ đã trả gắn với ca'], ['LechSo','POS − HĐ'], ['ChoXacMinh','Chờ xác minh'], ['TrangThai', 'Trạng thái']],
 })[tab.value] || [])
 const fields = computed(() => ({
   vouchers: [['Loai', 'Loại', 'list', ['Thu', 'Chi']], ['NoiDung', 'Nội dung', 'text'], ['SoTien', 'Số tiền', 'number']],
-  promotions: [['TenKM', 'Tên chương trình', 'text'], ['HinhThuc', 'Hình thức', 'list', ['Phan tram', 'So tien']], ['GiaTri', 'Giá trị', 'number'], ['NgayBD', 'Bắt đầu', 'date'], ['NgayKT', 'Kết thúc', 'date'], ['NganSach', 'Ngân sách', 'number']],
+  promotions: [['TenKM', 'Tên chương trình', 'text'], ['HinhThuc', 'Hình thức', 'list', ['Phan tram', 'So tien']], ['GiaTri', 'Giá trị', 'number'], ['NgayBD', 'Bắt đầu', 'date'], ['NgayKT', 'Kết thúc', 'date'], ['NganSach', 'Ngân sách', 'number'], ['DonToiThieu','Đơn tối thiểu','number']],
   budgets: [['TenKH', 'Kế hoạch', 'text'], ['KyKeHoach', 'Kỳ kế hoạch', 'text'], ['SoTien', 'Số tiền', 'number']],
 })[tab.value] || [])
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
@@ -62,7 +62,8 @@ function ownDocument(row) {
 const needsEmployee = computed(() => ['vouchers', 'budgets'].includes(tab.value))
 const mayCreate = computed(() => ['vouchers', 'promotions', 'budgets'].includes(tab.value))
 function format(k, v) {
-  if (['SoTien', 'TienMat', 'KhongTienMat', 'ChenhLech', 'TongDaGiam', 'NganSach'].includes(k)) return cash(v)
+  if (k === 'ChenhDoanhThu' && v == null) return '—'
+  if (['ThuPOS','SoHoaDonDaThu','LechSo','LechPOS','ChoXacMinh','DoanhThuKM','ChenhDoanhThu','SoTien', 'TienMat', 'KhongTienMat', 'ChenhLech', 'TongDaGiam', 'NganSach'].includes(k)) return cash(v)
   if (['TrangThai', 'HinhThuc'].includes(k)) return label(v)
   return v ?? '—'
 }
@@ -143,7 +144,7 @@ function open(row = null) {
   error.value = ''
   editId.value = tab.value === 'promotions' ? row?.MaKM || null : null
   form.value = Object.fromEntries(fields.value.map(([key, , kind, options]) => [key, row?.[key] ?? (kind === 'list' ? options[0] : '')]))
-  if (!row && tab.value === 'promotions') { form.value.NgayBD = from.value; form.value.NgayKT = to.value; form.value.NganSach = 0 }
+  if (!row && tab.value === 'promotions') { form.value.NgayBD = from.value; form.value.NgayKT = to.value; form.value.NganSach = 0; form.value.DonToiThieu = 0 }
   if (!row && tab.value === 'budgets') form.value.KyKeHoach = currentDate.slice(0, 7)
   modal.value = true
 }
@@ -214,6 +215,7 @@ useResume(() => {
         <p class="text-xs text-slate-500 md:col-span-3">Chênh lệch thu – chi chưa phải lợi nhuận vì chưa trừ đầy đủ giá vốn và chi phí vận hành.</p>
       </div>
       <template v-else>
+        <p v-if="tab === 'performance'" class="mb-2 text-xs text-slate-500">Chênh doanh thu tính theo hóa đơn đã thanh toán tại cơ sở trong thời gian chương trình đến hiện tại so với khoảng liền trước dài bằng nhau. Có thể chịu ảnh hưởng của chương trình khác.</p>
         <div class="overflow-x-auto"><table class="w-full min-w-[800px] text-left text-xs"><thead class="bg-slate-50"><tr><th v-for="[key, name] in columns" :key="key" class="p-3">{{ name }}</th><th class="p-3">Thao tác</th></tr></thead>
           <tbody><tr v-for="row in rows" :key="row.MaPhieuThuChi || row.MaKM || row.MaKHNS || row.MaBC" class="border-t">
             <td v-for="[key] in columns" :key="key" class="p-3">{{ format(key, row[key]) }}</td><td class="min-w-44 p-3"><div class="flex flex-wrap gap-1">

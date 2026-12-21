@@ -159,7 +159,7 @@
             <div v-if="selectedInvoice.TrangThai === 'Dang mo'" class="mt-5 space-y-4 border-t border-slate-200 pt-4">
               <div class="grid gap-3 sm:grid-cols-2">
                 <label class="text-xs font-semibold text-slate-600">Khuyến mãi
-                  <select v-model="promotionId" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"><option value="">Chọn chương trình</option><option v-for="promotion in promotions" :key="promotion.MaKM" :value="String(promotion.MaKM)">{{ promotion.TenKM }} · {{ promotion.HinhThuc }} {{ promotion.GiaTri }}</option></select>
+                  <select v-model="promotionId" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"><option value="">Chọn chương trình</option><option v-for="promotion in promotions" :key="promotion.MaKM" :value="String(promotion.MaKM)">{{ promotion.TenKM }} · {{ promotion.HinhThuc }} {{ promotion.GiaTri }} · Đơn từ {{ money(promotion.DonToiThieu) }}</option></select>
                 </label>
                 <div class="flex items-end"><button type="button" :disabled="busy || !promotionId" @click="applyPromotion" class="w-full rounded-lg border border-emerald-300 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-40">Áp dụng khuyến mãi</button></div>
               </div>
@@ -363,7 +363,18 @@ async function loadContext(resuming = false, opening = false, silent = false) {
       MaNV.value = String(employees.value.find(item => item.TrangThai === 'Dang lam')?.MaNV || employees.value[0]?.MaNV || '')
     }
     if (!shifts.value.some(shift => String(shift.MaCa) === MaCa.value)) MaCa.value = ''
-    if (!MaCa.value && shifts.value.length) MaCa.value = String(shifts.value[0].MaCa)
+    if (!MaCa.value && shifts.value.length) {
+      const time = new Date().toTimeString().slice(0, 8)
+      const active = shifts.value.find(({ GioVao, GioRa }) => GioVao < GioRa
+        ? time >= GioVao && time < GioRa
+        : time >= GioVao || time < GioRa)
+      MaCa.value = String((active || shifts.value[0]).MaCa)
+      if (active && time < active.GioVao) {
+        const previous = new Date()
+        previous.setDate(previous.getDate() - 1)
+        shiftDate.value = previous.toLocaleDateString('sv-SE')
+      }
+    }
     if (!employees.value.length) error.value = 'Cơ sở chưa có nhân viên hoạt động. Kiểm tra dữ liệu nhân viên trong phân hệ Nhân sự.'
 
   } catch (err) { error.value = messageFromException(err) }
@@ -527,9 +538,9 @@ async function loadShiftSummary(silent = false) {
   try {
     const { data } = await api.get('/cashier/shift-summary', { params: { MaCS: MaCS.value, MaCa: MaCa.value, NgayCa: shiftDate.value } })
     if (request !== requests.summary) return
-    if (shiftSummary.value && Number(data.TienMatHeThong) !== Number(shiftSummary.value.TienMatHeThong)) {
+    if (shiftSummary.value && data.DauVetThu !== shiftSummary.value.DauVetThu) {
       cashCounted.value = ''
-      notice.value = 'Tiền mặt hệ thống đã thay đổi. Vui lòng kiểm đếm lại.'
+      notice.value = 'Giao dịch trong ca đã thay đổi. Vui lòng kiểm đếm lại.'
     }
     shiftSummary.value = data
   } catch (err) { if (request === requests.summary) { resetShift(); error.value = messageFromException(err) } }
@@ -550,10 +561,10 @@ async function closeShift() {
       String(summary.MaCa) !== String(MaCa.value) || summary.NgayCa !== shiftDate.value ||
       String(summary.MaCS) !== String(MaCS.value)) return
   const difference = Number(cashCounted.value) - Number(summary.TienMatHeThong)
-  if (!window.confirm(`Bàn giao ${summary.TenCa} ngày ${summary.NgayCa}?\nKiểm đếm ${money(cashCounted.value)} • Chênh lệch ${money(difference)}`)) return
+  if (!window.confirm(`${summary.KiemLai ? 'Kiểm đếm và thay thế báo cáo đang chờ' : 'Bàn giao'} ${summary.TenCa} ngày ${summary.NgayCa}?\nKiểm đếm ${money(cashCounted.value)} • Chênh lệch ${money(difference)}`)) return
   busy.value = true; clearMessages()
   try {
-    const { data } = await api.post('/cashier/shift-reports', { MaCS: Number(MaCS.value), MaCa: Number(MaCa.value), NgayCa: shiftDate.value, TienMatDuKien: summary.TienMatHeThong, TienMatThucTe: Number(cashCounted.value), MaNVBanGiao: Number(MaNV.value) })
+    const { data } = await api.post('/cashier/shift-reports', { MaCS: Number(MaCS.value), MaCa: Number(MaCa.value), NgayCa: shiftDate.value, KiemLai: summary.KiemLai, DauVetThu: summary.DauVetThu, TienMatDuKien: summary.TienMatHeThong, TienMatThucTe: Number(cashCounted.value), MaNVBanGiao: Number(MaNV.value) })
     notice.value = data.message; resetShift(); await loadReports(1)
   } catch (err) { error.value = messageFromException(err) }
   finally { busy.value = false }

@@ -255,8 +255,11 @@ async function addMenuItem(item) {
 function canChangeLine(detail) {
   return orderCanEdit.value && ['Cho che bien', 'Da nhan', 'Dang che bien'].includes(detail.TrangThaiMon)
 }
+function canCancelLine(detail) {
+  return canChangeLine(detail) || (orderCanEdit.value && detail.TrangThaiMon === 'Hoan tat')
+}
 function needsApproval(detail) {
-  return ['Da nhan', 'Dang che bien'].includes(detail.TrangThaiMon)
+  return ['Da nhan', 'Dang che bien', 'Hoan tat'].includes(detail.TrangThaiMon)
 }
 function requestApproval(action) {
   if (!supervisors.value.length) {
@@ -282,12 +285,12 @@ async function executeLineAction(action) {
   try {
     if (type === 'update') {
       await api.put(`/orders/${order.value.MaOrder}/items/${detail.MaCTOrder}`, {
-        SoLuong: quantity, GhiChu: detail.GhiChu || null, MaNVDuyet: MaNVDuyet || null, MatKhauNVDuyet: MatKhauNVDuyet || null
+        PhienBan: detail.PhienBan, LyDo: action.LyDo, SoLuong: quantity, GhiChu: detail.GhiChu || null, MaNVDuyet: MaNVDuyet || null, MatKhauNVDuyet: MatKhauNVDuyet || null
       })
       success.value = 'Đã cập nhật món.'
     } else {
       await api.delete(`/orders/${order.value.MaOrder}/items/${detail.MaCTOrder}`, {
-        data: { MaNVDuyet: MaNVDuyet || null, MatKhauNVDuyet: MatKhauNVDuyet || null }
+        data: { PhienBan: detail.PhienBan, LyDo: action.LyDo, MaNVDuyet: MaNVDuyet || null, MatKhauNVDuyet: MatKhauNVDuyet || null }
       })
       success.value = 'Đã hủy món khỏi order.'
     }
@@ -301,14 +304,17 @@ async function changeLine(detail, delta) {
   if (!canChangeLine(detail) || saving.value) return
   const quantity = Number(detail.SoLuong) + delta
   if (quantity < 1 || quantity > 999) return
-  const action = { type: 'update', detail, quantity }
+  const LyDo = window.prompt('Lý do thay đổi số lượng')?.trim()
+  if (!LyDo) return
+  const action = { type: 'update', detail, quantity, LyDo }
   if (needsApproval(detail)) requestApproval(action)
   else await executeLineAction(action)
 }
 async function cancelLine(detail) {
-  if (!canChangeLine(detail) || saving.value) return
-  if (!confirm(`Hủy món “${detail.TenMon}” khỏi order #${order.value.MaOrder}?`)) return
-  const action = { type: 'cancel', detail }
+  if (!canCancelLine(detail) || saving.value) return
+  const LyDo = window.prompt('Lý do hủy món ' + detail.TenMon + (needsApproval(detail) ? ' (cần Giám sát duyệt, không tự hoàn nguyên liệu)' : ''))?.trim()
+  if (!LyDo) return
+  const action = { type: 'cancel', detail, LyDo }
   if (needsApproval(detail)) requestApproval(action)
   else await executeLineAction(action)
 }
@@ -338,10 +344,12 @@ async function sendOrder() {
   finally { saving.value = false }
 }
 async function cancelOrder() {
-  if (!order.value || !confirm(`Hủy toàn bộ order nháp #${order.value.MaOrder}?`)) return
+  if (!order.value || saving.value) return
+  const LyDo = window.prompt('Lý do kết thúc order #' + order.value.MaOrder)?.trim()
+  if (!LyDo) return
   try {
-    if (!order.value.local) await api.post(`/orders/${order.value.MaOrder}/cancel`)
-    success.value = 'Đã hủy order nháp.'
+    if (!order.value.local) await api.post(`/orders/${order.value.MaOrder}/cancel`, { LyDo })
+    success.value = 'Đã hủy order.'
     order.value = null
     selectedOrderId.value = null
     await loadBranchData()
@@ -446,12 +454,12 @@ useResume(() => {
           <article v-for="d in order.ChiTiet" :key="d.MaCTOrder" class="order-line" :class="{ cancelled: d.TrangThaiMon === 'Da huy' }">
             <div class="order-line-main"><strong>{{ d.TenMon }}</strong><small>#{{ d.MaMon }} · {{ d.TenDM }} · {{ d.NoiCheBien === 'Bep' ? 'Bếp' : 'Quầy pha chế' }}</small><small v-if="(d.ChuaGui || order.local) && d.TrangThaiMon !== 'Da huy'">Nháp · chưa gửi</small><small v-if="d.GhiChu">Ghi chú: {{ d.GhiChu }}</small><small v-if="d.TrangThaiMon === 'Da huy'" class="line-cancelled">Đã hủy</small></div>
             <div v-if="canChangeLine(d)" class="order-line-qty"><button @click="changeLine(d,-1)">−</button><strong>{{ d.SoLuong }}</strong><button @click="changeLine(d,1)">＋</button></div><div v-else class="order-line-qty"><strong>{{ d.SoLuong }}</strong></div>
-            <div class="order-line-price">{{ money(d.ThanhTien) }}<button v-if="canChangeLine(d)" class="text-btn danger-text" @click="cancelLine(d)">Hủy món</button></div>
+            <div class="order-line-price">{{ money(d.ThanhTien) }}<button v-if="canCancelLine(d)" class="text-btn danger-text" @click="cancelLine(d)">Hủy món</button></div>
           </article>
           <div v-if="!order.ChiTiet.length" class="empty-state">Order chưa có món. Chọn món từ danh sách bên trái.</div>
         </div>
         <div class="order-total"><span>Tạm tính</span><strong>{{ money(orderTotal) }}</strong></div>
-        <div v-if="orderCanEdit" class="order-actions"><button v-if="order.TrangThai === 'Dang mo'" class="secondary-btn danger-outline" @click="cancelOrder">Hủy order nháp</button><button class="primary-btn" :disabled="saving || !(can('UC2.2') || can('UC2.4')) || !order.ChiTiet.some(x => (x.ChuaGui || order.local) && x.TrangThaiMon !== 'Da huy')" @click="sendOrder">{{ saving ? 'Đang gửi...' : order.TrangThai === 'Da gui' ? 'Gửi món bổ sung →' : 'Gửi Bếp / Bar →' }}</button></div>
+        <div v-if="orderCanEdit" class="order-actions"><button v-if="order.TrangThai === 'Dang mo' || order.ChiTiet.every(x => x.TrangThaiMon === 'Da huy')" class="secondary-btn danger-outline" @click="cancelOrder">{{ order.TrangThai === 'Dang mo' ? 'Hủy order nháp' : 'Kết thúc order rỗng' }}</button><button class="primary-btn" :disabled="saving || !(can('UC2.2') || can('UC2.4')) || !order.ChiTiet.some(x => (x.ChuaGui || order.local) && x.TrangThaiMon !== 'Da huy')" @click="sendOrder">{{ saving ? 'Đang gửi...' : order.TrangThai === 'Da gui' ? 'Gửi món bổ sung →' : 'Gửi Bếp / Bar →' }}</button></div>
         <div v-else class="sent-note">Order đã gửi. Bạn có thể thêm món gọi thêm; món mới được ghi nhận riêng để Bếp/Bar tiếp nhận.</div>
       </template>
     </section>

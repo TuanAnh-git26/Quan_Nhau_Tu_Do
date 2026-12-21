@@ -233,6 +233,22 @@ class SystemAdminController extends Controller
         return response()->json(['message' => 'Đã gửi yêu cầu hỗ trợ.', 'data' => ['MaTicket' => $id]], 201);
     }
 
+    private function handlers(int $branch)
+    {
+        return DB::table('NHAN_VIEN as nv')->join('TAI_KHOAN as tk','tk.MaNV','=','nv.MaNV')
+            ->join('VAI_TRO as vt','vt.MaVaiTro','=','tk.MaVaiTro')
+            ->join('PHAN_QUYEN as pq','pq.MaVaiTro','=','vt.MaVaiTro')
+            ->where('pq.MaUC','UC8.5')->where('vt.TenVaiTro','IT')
+            ->where('tk.TrangThai','Hoat dong')->where('nv.TrangThai','Dang lam')->where('nv.MaCS',$branch);
+    }
+
+    public function ticketHandlers(Request $request)
+    {
+        $data = $request->validate(['MaCS'=>'required|integer|exists:CO_SO,MaCS']);
+        abort_unless(in_array($request->user()->TenVaiTro, ['IT','Quan tri he thong'], true), 403);
+        return $this->handlers($data['MaCS'])->distinct()->get(['nv.MaNV','nv.HoTen']);
+    }
+
     public function updateTicket(Request $request, int $id)
     {
         $actor = $request->user();
@@ -258,9 +274,8 @@ class SystemAdminController extends Controller
                 throw ValidationException::withMessages(['TrangThai' => 'Trạng thái đã thay đổi hoặc không đúng quy trình. Hãy tải lại phiếu.']);
             }
             $handler = $data['MaNVXuLy'] ?? null;
-            if (!$handler || !DB::table('NHAN_VIEN')->where('MaNV', $handler)
-                ->where('MaCS', $ticket->MaCS)->where('TrangThai', 'Dang lam')->exists()) {
-                throw ValidationException::withMessages(['MaNVXuLy' => 'Cần nhân viên xử lý đang làm việc cùng cơ sở.']);
+            if ($support && (!$handler || !$this->handlers($ticket->MaCS)->where('nv.MaNV', $handler)->exists())) {
+                throw ValidationException::withMessages(['MaNVXuLy' => 'Cần nhân viên IT có tài khoản hoạt động cùng cơ sở.']);
             }
             DB::table('TICKET_HO_TRO')->where('MaTicket', $id)->update($data);
             $this->audit($request, 'Cap nhat ticket', 'TICKET_HO_TRO',

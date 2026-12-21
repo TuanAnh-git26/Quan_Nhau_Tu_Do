@@ -206,7 +206,7 @@ useResume(() => selectedBranch.value ? loadMetrics(false, true) : loadBranches()
       <h2 class="text-lg font-bold">Cần xử lý</h2>
       <div class="dash-grid">
         <article v-if="maySeeInventory && inventory" class="dash-card rounded-xl border bg-white p-5">
-          <p class="text-sm text-slate-500">Giá trị tồn kho</p>
+          <p class="text-sm text-slate-500">Giá trị tồn sổ hiện tại</p>
           <strong class="mt-2 block text-xl">{{ money(inventory.GiaTriTonKho) }}</strong>
         </article>
         <article v-if="inventory" class="dash-card rounded-xl border bg-white p-5">

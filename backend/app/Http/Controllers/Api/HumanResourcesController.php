@@ -865,6 +865,18 @@ class HumanResourcesController extends Controller
         );
     }
 
+    private function requireEditablePeriod(int $employee, string $day): void
+    {
+        $period = Carbon::parse($day)->startOfMonth()->toDateString();
+        $row = DB::table('BANG_LUONG')->where('MaNV', $employee)->where('KyLuong', $period)
+            ->lockForUpdate()->first();
+        if ($row && in_array($row->TrangThai, ['Cho ke toan', 'Da chot'], true)) {
+            throw ValidationException::withMessages(['KyLuong' => $row->TrangThai === 'Da chot'
+                ? 'Kỳ đã chốt. Ghi điều chỉnh ở kỳ tiếp theo.'
+                : 'Cần Kế toán trả bảng lương trước khi điều chỉnh công.']);
+        }
+    }
+
     public function assignAttendance(Request $request)
     {
         $data = $request->validate([
@@ -875,6 +887,7 @@ class HumanResourcesController extends Controller
         ]);
 
         $id = DB::transaction(function () use ($data) {
+            $this->requireEditablePeriod($data['MaNV'], $data['Ngay']);
             $employee = DB::table('NHAN_VIEN')
                 ->where('MaNV', $data['MaNV'])
                 ->lockForUpdate()
@@ -950,6 +963,7 @@ class HumanResourcesController extends Controller
             'LoaiNghi' => ['sometimes', 'nullable', 'string', 'max:50'],
             'GioVao' => ['sometimes', 'nullable', 'date'],
             'GioRa' => ['sometimes', 'nullable', 'date'],
+            'LyDo' => ['required','string','max:255'],
             'TangCa' => ['sometimes', 'required', 'numeric', 'min:0', 'max:9999'],
         ]);
 
@@ -960,10 +974,12 @@ class HumanResourcesController extends Controller
                 ->first();
 
             abort_unless($attendance, 404, 'Không tìm thấy bản ghi chấm công.');
+            $this->requireEditablePeriod($attendance->MaNV, $attendance->Ngay);
 
             $newEmployeeId = $data['MaNV'] ?? $attendance->MaNV;
             $newShiftId = $data['MaCa'] ?? $attendance->MaCa;
             $newDate = $data['Ngay'] ?? $attendance->Ngay;
+            $this->requireEditablePeriod($newEmployeeId, $newDate);
 
             $employee = DB::table('NHAN_VIEN')->where('MaNV', $newEmployeeId)->first();
             abort_unless($employee, 404, 'Không tìm thấy nhân viên.');
@@ -1041,7 +1057,7 @@ class HumanResourcesController extends Controller
                 $this->writeLog(
                     'Dieu chinh cham cong',
                     'CHAM_CONG',
-                    "Điều chỉnh bản ghi chấm công #{$id}."
+                    "Điều chỉnh chấm công #{$id}. Lý do: " . $data['LyDo']
                 );
             }
         });
@@ -1060,6 +1076,7 @@ class HumanResourcesController extends Controller
                 ->first();
 
             abort_unless($attendance, 404, 'Không tìm thấy bản ghi chấm công.');
+            $this->requireEditablePeriod($attendance->MaNV, $attendance->Ngay);
 
             if ($attendance->LoaiNghi) {
                 throw ValidationException::withMessages([
@@ -1111,6 +1128,7 @@ class HumanResourcesController extends Controller
                 ->first();
 
             abort_unless($attendance, 404, 'Không tìm thấy bản ghi chấm công.');
+            $this->requireEditablePeriod($attendance->MaNV, $attendance->Ngay);
 
             if (!$attendance->GioVao) {
                 throw ValidationException::withMessages([
@@ -1176,6 +1194,7 @@ class HumanResourcesController extends Controller
                 ->first();
 
             abort_unless($attendance, 404, 'Không tìm thấy bản ghi chấm công.');
+            $this->requireEditablePeriod($attendance->MaNV, $attendance->Ngay);
 
             if ($attendance->GioVao || $attendance->GioRa) {
                 throw ValidationException::withMessages([
@@ -1310,6 +1329,7 @@ class HumanResourcesController extends Controller
 
             $created = [];
             $skipped = [];
+            $updated = 0;
 
             foreach ($employees as $employee) {
                 $contracts = $this->contractsForPeriod(
@@ -1339,12 +1359,10 @@ class HumanResourcesController extends Controller
                     $periodEnd->toDateString()
                 );
 
-                $exists = DB::table('BANG_LUONG')
-                    ->where('MaNV', $employee->MaNV)
-                    ->whereDate('KyLuong', $periodKey)
-                    ->exists();
+                $draft = DB::table('BANG_LUONG')->where('MaNV', $employee->MaNV)
+                    ->whereDate('KyLuong', $periodKey)->lockForUpdate()->first();
 
-                if ($exists) {
+                if ($draft && !in_array($draft->TrangThai, ['Nhap','Can dieu chinh'], true)) {
                     $skipped[] = [
                         'MaNV' => $employee->MaNV,
                         'HoTen' => $employee->HoTen,
@@ -1356,6 +1374,15 @@ class HumanResourcesController extends Controller
                 $contract = $contracts->first();
                 $baseSalary = round((float) $contract->LuongCoBan, 2);
 
+                if ($draft) {
+                    $net = round($baseSalary + $draft->PhuCap + $draft->Thuong - $draft->KhauTru, 2);
+                    abort_if($net < 0, 422, 'Hãy kiểm tra khấu trừ trước khi tính lại lương.');
+                    DB::table('BANG_LUONG')->where('MaBL', $draft->MaBL)
+                        ->update(['LuongCoBan'=>$baseSalary, 'ThucLinh'=>$net]);
+                    $this->writeLog('Tinh lai luong', 'BANG_LUONG', "Tính lại nháp #$draft->MaBL, kỳ $periodKey.");
+                    $updated++;
+                    continue;
+                }
                 $payrollId = DB::table('BANG_LUONG')->insertGetId([
                     'KyLuong' => $periodKey,
                     'LuongCoBan' => $baseSalary,
@@ -1387,6 +1414,7 @@ class HumanResourcesController extends Controller
 
             return [
                 'KyLuong' => $periodKey,
+                'SoLuongCapNhat' => $updated,
                 'SoLuongTaoMoi' => count($created),
                 'SoLuongBoQua' => count($skipped),
                 'DanhSachTaoMoi' => $created,
@@ -1608,6 +1636,8 @@ class HumanResourcesController extends Controller
                 ]);
             }
 
+            abort_if((float)$payroll->LuongCoBan !== (float)$contracts->first()->LuongCoBan,
+                422, 'Lương hợp đồng đã thay đổi. Trả về Nhân sự để tính lại.');
             $this->assertAttendanceComplete(
                 (int) $payroll->MaNV,
                 $periodStart->toDateString(),

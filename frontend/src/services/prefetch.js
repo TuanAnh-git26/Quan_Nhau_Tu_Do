@@ -50,7 +50,7 @@ export function openingReads(user, branches, date = new Date()) {
   else if (can('UC4.2', 'UC4.7')) add('inventory', '/inventory/purchase-orders', branch)
   else if (can('UC4.3')) add('inventory', '/inventory/issues', branch)
   else if (can('UC4.4')) add('inventory', '/inventory/stocktakes', branch)
-  else if (can('UC4.5')) add('inventory', '/inventory/recipes')
+  else if (can('UC4.5')) add('inventory', '/inventory/recipes', branch)
   if (can('UC5.4')) {
     add('cashier', '/cashier/orders', { MaCS, ...page })
     add('cashier', '/employees', { MaCS })
