@@ -156,7 +156,7 @@ useResume(() => selectedBranch.value ? loadMetrics(false, true) : loadBranches()
     </header>
 
     <div v-if="error" role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{{ error }}</div>
-    <section class="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4">
+    <section class="filter-bar flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4">
       <label class="min-w-52 flex-1 text-sm font-semibold">Cơ sở
         <select v-model="selectedBranch" class="mt-1 block w-full rounded-lg border p-2" :disabled="loadingBranches" @change="loadMetrics">
           <option v-for="branch in branches" :key="branch.MaCS" :value="String(branch.MaCS)">{{ branch.TenCS }}</option>
@@ -259,7 +259,7 @@ useResume(() => selectedBranch.value ? loadMetrics(false, true) : loadBranches()
 .dash-block { display: flex; flex-direction: column; gap: 12px; }
 .dash-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 14px;
 }
 .dash-card {

@@ -242,12 +242,12 @@ useResume(() => {
         <button v-if="tab === 'employees'" class="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-800" @click="tab = 'positions'">Quản lý chức danh / vị trí</button>
         <button v-else class="rounded-lg border px-3 py-2 text-xs font-semibold" @click="tab = 'employees'">← Quay lại nhân viên</button>
       </div>
-      <div class="mb-4 flex flex-wrap items-end gap-3">
+      <div class="filter-bar mb-4 flex flex-wrap items-end gap-3">
         <label v-if="tab!=='positions'" class="min-w-48 flex-1 text-xs font-semibold">Cơ sở
           <select v-model="branch" class="mt-1 w-full rounded-lg border p-2"><option value="">Toàn hệ thống</option><option v-for="b in branches" :key="b.MaCS" :value="String(b.MaCS)">{{ b.TenCS }}</option></select>
         </label>
         <label v-if="['employees','contracts','payrolls'].includes(tab)" class="min-w-44 flex-1 text-xs font-semibold">Tìm kiếm
-          <input v-model="q" @keyup.enter="page=1;load()" class="mt-1 w-full rounded-lg border p-2" placeholder="Tên hoặc mã..." />
+          <input aria-label="Tên hoặc mã" type="search" v-model="q" @keyup.enter="page=1;load()" class="mt-1 w-full rounded-lg border p-2" placeholder="Tên hoặc mã..." />
         </label>
         <label v-if="tab==='payrolls'" class="text-xs font-semibold">Kỳ lương<input v-model="month" type="month" class="mt-1 rounded-lg border p-2" /></label>
         <button class="rounded-lg border px-4 py-2 text-sm" @click="page=1;load()">Lọc</button>
@@ -261,8 +261,8 @@ useResume(() => {
             <button v-if="tab!=='payrolls'" class="rounded border px-2 py-1" @click="open(row)">Sửa</button>
             <button v-if="tab==='employees'" class="rounded border px-2 py-1" @click="action(row,'status')">Trạng thái</button>
             <button v-if="tab==='positions'" class="rounded border px-2 py-1 text-rose-600" @click="action(row,'delete')">Xóa</button>
-            <button v-if="tab==='contracts' && row.TrangThai==='Hieu luc'" class="rounded border px-2 py-1" @click="action(row,'end')">Kết thúc</button>
-            <button v-if="tab==='shifts' && row.TrangThai==='Dang hoat dong'" class="rounded border px-2 py-1" @click="action(row,'disable')">Ngừng ca</button>
+            <button v-if="tab==='contracts' && row.TrangThai==='Hieu luc'" class="rounded border px-2 py-1 danger-text" @click="action(row,'end')">Kết thúc</button>
+            <button v-if="tab==='shifts' && row.TrangThai==='Dang hoat dong'" class="rounded border px-2 py-1 danger-text" @click="action(row,'disable')">Ngừng ca</button>
             <template v-if="tab==='attendance'"><button v-if="!row.GioVao && !row.LoaiNghi" class="rounded border px-2 py-1" @click="action(row,'in')">Vào ca</button><button v-if="row.GioVao && !row.GioRa" class="rounded border px-2 py-1" @click="action(row,'out')">Ra ca</button></template>
             <template v-if="tab==='payrolls'">
               <span v-if="row.TrangThai==='Da chot'">Đã chốt</span>
@@ -276,7 +276,7 @@ useResume(() => {
     </section>
     <div v-if="editing" class="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4" @click.self="editing=false">
       <form @submit.prevent="save" class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white p-5 shadow-2xl">
-        <div class="mb-4 flex items-center justify-between"><h2 class="text-lg font-bold">{{ form.id ? 'Cập nhật' : 'Thêm mới' }} · {{ tabName }}</h2><button type="button" @click="editing=false">✕</button></div>
+        <div class="mb-4 flex items-center justify-between"><h2 class="text-lg font-bold">{{ form.id ? 'Cập nhật' : 'Thêm mới' }} · {{ tabName }}</h2><button type="button" @click="editing=false" aria-label="Đóng">×</button></div>
         <div class="grid gap-3 sm:grid-cols-2">
           <label v-for="[key,label,kind] in formFields" :key="key" class="text-xs font-semibold">{{ label }}
             <select v-if="['branch','employee','position','shift'].includes(kind)" v-model="form[key]" class="mt-1 w-full rounded-lg border p-2">

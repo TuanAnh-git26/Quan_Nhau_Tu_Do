@@ -677,7 +677,7 @@ useResume(async () => {
     <section class="panel table-panel">
       <div class="panel-heading">
         <div><h2>Danh mục nguyên liệu</h2><p class="panel-subtitle">{{ ingredients.length }} nguyên liệu được ghi nhận</p></div>
-        <div class="inventory-toolbar"><input v-model="search" placeholder="Tìm nguyên liệu…" /><button class="primary-btn" @click="openIngredient">＋ Thêm nguyên liệu</button></div>
+        <div class="inventory-toolbar"><input aria-label="Tìm nguyên liệu" type="search" v-model="search" placeholder="Tìm nguyên liệu…" /><button class="primary-btn" @click="openIngredient">+ Thêm nguyên liệu</button></div>
       </div>
       <div class="table-wrap"><table>
         <thead><tr><th>Mã</th><th>Tên nguyên liệu</th><th>Đơn vị</th><th>Tồn hiện tại</th><th>Tồn tối thiểu</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
@@ -700,7 +700,7 @@ useResume(async () => {
     <section class="panel table-panel">
       <div class="panel-heading">
         <div><h2>Nhà cung cấp</h2><p class="panel-subtitle">Thông tin liên hệ và trạng thái hợp tác</p></div>
-        <div class="inventory-toolbar"><input v-model="search" placeholder="Tìm nhà cung cấp…" /><button class="primary-btn" @click="openSupplier">＋ Thêm nhà cung cấp</button></div>
+        <div class="inventory-toolbar"><input aria-label="Tìm nhà cung cấp" type="search" v-model="search" placeholder="Tìm nhà cung cấp…" /><button class="primary-btn" @click="openSupplier">+ Thêm nhà cung cấp</button></div>
       </div>
       <div class="table-wrap"><table>
         <thead><tr><th>Mã</th><th>Nhà cung cấp</th><th>Số điện thoại</th><th>Email</th><th>Địa chỉ</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
@@ -722,7 +722,7 @@ useResume(async () => {
     <section class="panel table-panel">
       <div class="panel-heading">
         <div><h2>Đơn đặt hàng (PO)</h2><p class="panel-subtitle">Nháp → Chờ duyệt → Đã duyệt → Đã gửi → Nhận một phần/đủ</p></div>
-        <button v-if="buying" class="primary-btn" @click="openPO">＋ Tạo đơn mua hàng</button>
+        <button v-if="buying" class="primary-btn" @click="openPO">+ Tạo đơn mua hàng</button>
       </div>
       <div class="table-wrap"><table>
         <thead><tr><th>Mã PO</th><th>Ngày lập</th><th>Nhà cung cấp</th><th>Cơ sở</th><th>Tổng tiền</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
@@ -748,7 +748,7 @@ useResume(async () => {
 
   <template v-else-if="activeTab === 'receipts'">
     <section class="panel table-panel">
-      <div class="panel-heading"><div><h2>Phiếu nhập kho</h2><p class="panel-subtitle">Mỗi phiếu nhập đã xác nhận tạo các lô tồn kho</p></div><button class="primary-btn" @click="openReceipt">＋ Lập phiếu nhập</button></div>
+      <div class="panel-heading"><div><h2>Phiếu nhập kho</h2><p class="panel-subtitle">Mỗi phiếu nhập đã xác nhận tạo các lô tồn kho</p></div><button class="primary-btn" @click="openReceipt">+ Lập phiếu nhập</button></div>
       <div class="table-wrap"><table>
         <thead><tr><th>Mã phiếu</th><th>Ngày nhập</th><th>Nhà cung cấp</th><th>PO</th><th>Người nhập</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
         <tbody>
@@ -757,7 +757,7 @@ useResume(async () => {
           <tr v-for="item in visibleRows" :key="item.MaPN">
             <td class="code-cell">#PN-{{ item.MaPN }}</td><td>{{ dateTime(item.NgayNhap) }}</td><td><strong>{{ item.TenNCC }}</strong></td><td>{{ item.MaPO ? `#PO-${item.MaPO}` : 'Không có PO' }}</td><td>{{ item.NguoiNhap }}</td>
             <td><span :class="statusClass(item.TrangThai)">{{ docStatus(item.TrangThai) }}</span></td>
-            <td><div class="actions"><button v-if="item.TrangThai === 'Nhap nhap'" class="text-btn" @click="confirmReceipt(item)">Xác nhận</button><button v-if="item.TrangThai === 'Nhap nhap'" class="text-btn danger-text" @click="cancelReceipt(item)">Hủy</button></div></td>
+            <td><div class="actions"><button v-if="item.TrangThai === 'Nhap nhap'" class="text-btn danger-text" @click="confirmReceipt(item)">Xác nhận</button><button v-if="item.TrangThai === 'Nhap nhap'" class="text-btn danger-text" @click="cancelReceipt(item)">Hủy</button></div></td>
           </tr>
         </tbody>
       </table></div>
@@ -767,7 +767,7 @@ useResume(async () => {
 
   <template v-else-if="activeTab === 'issues'">
     <section class="panel table-panel">
-      <div class="panel-heading"><div><h2>Phiếu xuất kho FIFO</h2><p class="panel-subtitle">Ưu tiên lô nhập trước; cùng ngày ưu tiên hạn sử dụng gần hơn; không xuất lô quá hạn</p></div><button class="primary-btn" @click="openIssue">＋ Tạo phiếu xuất</button></div>
+      <div class="panel-heading"><div><h2>Phiếu xuất kho FIFO</h2><p class="panel-subtitle">Ưu tiên lô nhập trước; cùng ngày ưu tiên hạn sử dụng gần hơn; không xuất lô quá hạn</p></div><button class="primary-btn" @click="openIssue">+ Tạo phiếu xuất</button></div>
       <div class="table-wrap"><table>
         <thead><tr><th>Mã phiếu</th><th>Ngày xuất</th><th>Bộ phận nhận</th><th>Người lập</th><th>Người xác nhận</th><th>Trạng thái</th></tr></thead>
         <tbody>
@@ -788,7 +788,7 @@ useResume(async () => {
 
   <template v-else-if="activeTab === 'stocktakes'">
     <section class="panel table-panel">
-      <div class="panel-heading"><div><h2>Kiểm kê kho</h2><p class="panel-subtitle">So sánh số lượng sổ sách với số lượng thực tế và ghi nhận chênh lệch</p></div><button class="primary-btn" @click="openStocktake">＋ Lập phiếu kiểm kê</button></div>
+      <div class="panel-heading"><div><h2>Kiểm kê kho</h2><p class="panel-subtitle">So sánh số lượng sổ sách với số lượng thực tế và ghi nhận chênh lệch</p></div><button class="primary-btn" @click="openStocktake">+ Lập phiếu kiểm kê</button></div>
       <div class="table-wrap"><table>
         <thead><tr><th>Mã phiếu</th><th>Ngày kiểm kê</th><th>Cơ sở</th><th>Người lập</th><th>Số mặt hàng</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
         <tbody>
@@ -828,7 +828,7 @@ useResume(async () => {
 
   <div v-if="modal" class="modal-backdrop" @click.self="modal = ''">
     <form v-if="modal === 'ingredient'" class="modal-card inventory-modal" @submit.prevent="saveIngredient">
-      <div class="modal-heading"><div><p class="eyebrow">DANH MỤC KHO</p><h2>{{ ingredientForm.MaNL ? 'Cập nhật nguyên liệu' : 'Thêm nguyên liệu' }}</h2></div><button type="button" class="close-btn" @click="modal = ''">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">DANH MỤC KHO</p><h2>{{ ingredientForm.MaNL ? 'Cập nhật nguyên liệu' : 'Thêm nguyên liệu' }}</h2></div><button type="button" class="close-btn" @click="modal = ''" aria-label="Đóng">×</button></div>
       <label>Tên nguyên liệu <span>*</span><input v-model.trim="ingredientForm.TenNL" required maxlength="150" placeholder="Ví dụ: Thịt bò" /></label>
       <div class="form-grid"><label>Đơn vị tính <span>*</span><input v-model.trim="ingredientForm.DonViTinh" required maxlength="30" placeholder="Kg, g, lít, chai…" /></label><label>Mức tồn tối thiểu <span>*</span><input v-model.number="ingredientForm.TonToiThieu" type="number" min="0" step="0.001" required /></label></div>
       <label>Trạng thái<select v-model="ingredientForm.TrangThai"><option value="Dang su dung">Đang sử dụng</option><option value="Ngung su dung">Ngừng sử dụng</option></select></label>
@@ -836,7 +836,7 @@ useResume(async () => {
     </form>
 
     <form v-else-if="modal === 'supplier'" class="modal-card inventory-modal" @submit.prevent="saveSupplier">
-      <div class="modal-heading"><div><p class="eyebrow">ĐỐI TÁC MUA HÀNG</p><h2>{{ supplierForm.MaNCC ? 'Cập nhật nhà cung cấp' : 'Thêm nhà cung cấp' }}</h2></div><button type="button" class="close-btn" @click="modal = ''">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">ĐỐI TÁC MUA HÀNG</p><h2>{{ supplierForm.MaNCC ? 'Cập nhật nhà cung cấp' : 'Thêm nhà cung cấp' }}</h2></div><button type="button" class="close-btn" @click="modal = ''" aria-label="Đóng">×</button></div>
       <label>Tên nhà cung cấp <span>*</span><input v-model.trim="supplierForm.TenNCC" required maxlength="180" /></label>
       <div class="form-grid"><label>Số điện thoại<input v-model.trim="supplierForm.SDT" maxlength="20" /></label><label>Email<input v-model.trim="supplierForm.Email" type="email" maxlength="150" /></label></div>
       <label>Địa chỉ<input v-model.trim="supplierForm.DiaChi" maxlength="255" /></label>
@@ -845,53 +845,53 @@ useResume(async () => {
     </form>
 
     <form v-else-if="modal === 'purchase-order'" class="modal-card inventory-modal wide-modal" @submit.prevent="savePO">
-      <div class="modal-heading"><div><p class="eyebrow">MUA HÀNG</p><h2>{{ poForm.MaPO ? `Cập nhật PO #${poForm.MaPO}` : 'Tạo đơn đặt hàng (PO)' }}</h2></div><button type="button" class="close-btn" @click="modal = ''">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">MUA HÀNG</p><h2>{{ poForm.MaPO ? `Cập nhật PO #${poForm.MaPO}` : 'Tạo đơn đặt hàng (PO)' }}</h2></div><button type="button" class="close-btn" @click="modal = ''" aria-label="Đóng">×</button></div>
       <div class="form-grid"><label>Nhà cung cấp <span>*</span><select v-model="poForm.MaNCC" required><option value="">Chọn nhà cung cấp</option><option v-for="item in suppliers.filter(x => x.TrangThai === 'Dang hop tac')" :key="item.MaNCC" :value="String(item.MaNCC)">{{ item.TenNCC }}</option></select></label><label>Người lập <span>*</span><select v-model="poForm.MaNV" required><option value="">Chọn nhân viên</option><option v-for="item in activeEmployees" :key="item.MaNV" :value="String(item.MaNV)">{{ item.HoTen }}</option></select></label></div>
       <div class="form-grid"><label>Ngày giao dự kiến<input v-model="poForm.NgayGiaoDuKien" type="date" /></label><label>Điều kiện thanh toán<input v-model.trim="poForm.DieuKienTT" maxlength="180" placeholder="Ví dụ: Thanh toán khi nhận hàng" /></label></div>
-      <div class="inventory-line-heading"><strong>Chi tiết nguyên liệu</strong><button type="button" class="text-btn" @click="addPOLine">＋ Thêm dòng</button></div>
+      <div class="inventory-line-heading"><strong>Chi tiết nguyên liệu</strong><button type="button" class="text-btn" @click="addPOLine">+ Thêm dòng</button></div>
       <div v-for="(line, index) in poForm.items" :key="lineKey(line)" class="inventory-form-line three-col">
         <label>Nguyên liệu<select v-model="line.MaNL" required><option value="">Chọn nguyên liệu</option><option v-for="item in ingredients.filter(x => x.TrangThai === 'Dang su dung')" :key="item.MaNL" :value="String(item.MaNL)">{{ item.TenNL }} ({{ item.DonViTinh }})</option></select></label>
         <label>Số lượng<input v-model.number="line.SoLuong" type="number" min="0.001" step="0.001" required /></label>
         <label>Đơn giá<input v-model.number="line.DonGia" type="number" min="0" step="100" required /></label>
-        <button type="button" class="line-remove" @click="removePOLine(index)">×</button>
+        <button type="button" class="line-remove" @click="removePOLine(index)" aria-label="Xóa dòng">×</button>
       </div>
       <div class="modal-actions"><button type="button" class="secondary-btn" @click="modal = ''">Hủy</button><button class="primary-btn" type="submit" :disabled="saving || !activeEmployees.length">{{ saving ? 'Đang lưu…' : (poForm.MaPO ? 'Lưu thay đổi' : 'Tạo PO nháp') }}</button></div>
       <p v-if="!activeEmployees.length" class="form-hint">Cơ sở chưa có nhân viên đang làm việc; cần bổ sung nhân viên trước khi lập chứng từ.</p>
     </form>
 
     <form v-else-if="modal === 'receipt'" class="modal-card inventory-modal wide-modal" @submit.prevent="saveReceipt">
-      <div class="modal-heading"><div><p class="eyebrow">NHẬP KHO</p><h2>Lập phiếu nhập kho</h2></div><button type="button" class="close-btn" @click="modal = ''">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">NHẬP KHO</p><h2>Lập phiếu nhập kho</h2></div><button type="button" class="close-btn" @click="modal = ''" aria-label="Đóng">×</button></div>
       <label>Nhận hàng từ PO<select v-model="receiptForm.MaPO" @change="onReceiptPOChange"><option value="">Không có PO – nhập theo chứng từ</option><option v-for="item in purchaseOrders.filter(x => ['Da gui','Da nhan mot phan'].includes(x.TrangThai))" :key="item.MaPO" :value="String(item.MaPO)">#PO-{{ item.MaPO }} · {{ item.TenNCC }}</option></select></label>
       <div class="form-grid"><label>Nhà cung cấp <span>*</span><select v-model="receiptForm.MaNCC" required><option value="">Chọn nhà cung cấp</option><option v-for="item in suppliers.filter(x => x.TrangThai === 'Dang hop tac')" :key="item.MaNCC" :value="String(item.MaNCC)">{{ item.TenNCC }}</option></select></label><label>Người nhập <span>*</span><select v-model="receiptForm.MaNV" required><option value="">Chọn nhân viên</option><option v-for="item in activeEmployees" :key="item.MaNV" :value="String(item.MaNV)">{{ item.HoTen }}</option></select></label></div>
       <label v-if="!receiptForm.MaPO">Lý do nhập không PO<input v-model.trim="receiptForm.LyDoKhongPO" required maxlength="255" /></label>
       <label>Chứng từ giao hàng<input v-model.trim="receiptForm.ChungTuNguon" maxlength="255" placeholder="Số hóa đơn / phiếu giao hàng (bắt buộc nếu không có PO)" /></label>
-      <div class="inventory-line-heading"><strong>Hàng thực nhận</strong><button type="button" class="text-btn" @click="addReceiptLine">＋ Thêm dòng</button></div>
+      <div class="inventory-line-heading"><strong>Hàng thực nhận</strong><button type="button" class="text-btn" @click="addReceiptLine">+ Thêm dòng</button></div>
       <div v-for="(line, index) in receiptForm.items" :key="lineKey(line)" class="inventory-form-line receipt-line">
         <label>Nguyên liệu<select v-model="line.MaNL" required><option value="">Chọn nguyên liệu</option><option v-for="item in ingredients.filter(x => x.TrangThai === 'Dang su dung')" :key="item.MaNL" :value="String(item.MaNL)">{{ item.TenNL }}</option></select></label>
         <label>Số lượng nhận<input v-model.number="line.SoLuongNhap" type="number" min="0.001" step="0.001" required /></label>
         <label>Đơn giá<input v-model.number="line.DonGia" type="number" min="0" step="100" required /></label>
         <label>Hạn sử dụng<input v-model="line.HanSuDung" type="date" /></label>
         <label class="quality-check"><input v-model="line.DatChatLuong" type="checkbox" /> Đạt chất lượng</label>
-        <button type="button" class="line-remove" @click="removeReceiptLine(index)">×</button>
+        <button type="button" class="line-remove" @click="removeReceiptLine(index)" aria-label="Xóa dòng">×</button>
       </div>
       <div class="modal-actions"><button type="button" class="secondary-btn" @click="modal = ''">Hủy</button><button class="primary-btn" type="submit" :disabled="saving || !activeEmployees.length">{{ saving ? 'Đang lưu…' : 'Lập phiếu nhập nháp' }}</button></div>
     </form>
 
     <form v-else-if="modal === 'issue'" class="modal-card inventory-modal wide-modal" @submit.prevent="saveIssue">
-      <div class="modal-heading"><div><p class="eyebrow">XUẤT KHO</p><h2>Xuất nguyên liệu theo FIFO</h2></div><button type="button" class="close-btn" @click="modal = ''">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">XUẤT KHO</p><h2>Xuất nguyên liệu theo FIFO</h2></div><button type="button" class="close-btn" @click="modal = ''" aria-label="Đóng">×</button></div>
       <div class="form-grid"><label>Bộ phận nhận <select v-model="issueForm.BoPhanNhan"><option value="Bep">Bếp</option><option value="Bar">Bar</option></select></label><label>Người lập <select v-model="issueForm.MaNV" required><option value="">Chọn nhân viên</option><option v-for="item in activeEmployees" :key="item.MaNV" :value="String(item.MaNV)">{{ item.HoTen }}</option></select></label></div>
-      <div class="inventory-line-heading"><strong>Nguyên liệu cần xuất</strong><button type="button" class="text-btn" @click="addIssueLine">＋ Thêm dòng</button></div>
+      <div class="inventory-line-heading"><strong>Nguyên liệu cần xuất</strong><button type="button" class="text-btn" @click="addIssueLine">+ Thêm dòng</button></div>
       <div v-for="(line, index) in issueForm.items" :key="lineKey(line)" class="inventory-form-line two-col">
         <label>Nguyên liệu<select v-model="line.MaNL" required><option value="">Chọn nguyên liệu</option><option v-for="item in stock.filter(x => x.TrangThai === 'Dang su dung')" :key="item.MaNL" :value="String(item.MaNL)">{{ item.TenNL }} · tồn {{ quantity(item.TonHienTai) }} {{ item.DonViTinh }}</option></select></label>
         <label>Số lượng xuất<input v-model.number="line.SoLuongXuat" type="number" min="0.001" step="0.001" required /></label>
-        <button type="button" class="line-remove" @click="removeIssueLine(index)">×</button>
+        <button type="button" class="line-remove" @click="removeIssueLine(index)" aria-label="Xóa dòng">×</button>
       </div>
       <p class="form-hint">Phiếu xuất được xác nhận ngay khi lưu. Hệ thống khóa các lô, loại lô quá hạn và phân bổ số lượng theo FIFO.</p>
       <div class="modal-actions"><button type="button" class="secondary-btn" @click="modal = ''">Hủy</button><button class="primary-btn" type="submit" :disabled="saving || !activeEmployees.length">{{ saving ? 'Đang xử lý…' : 'Xác nhận xuất kho' }}</button></div>
     </form>
 
     <form v-else-if="modal === 'stocktake'" class="modal-card inventory-modal wide-modal" @submit.prevent="saveStocktake">
-      <div class="modal-heading"><div><p class="eyebrow">KIỂM KÊ KHO</p><h2>Lập phiếu kiểm kê</h2></div><button type="button" class="close-btn" @click="modal = ''">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">KIỂM KÊ KHO</p><h2>Lập phiếu kiểm kê</h2></div><button type="button" class="close-btn" @click="modal = ''" aria-label="Đóng">×</button></div>
       <p v-if="error" role="alert" class="alert error">{{ error }}</p>
       <label>Người kiểm kê <select v-model="stocktakeForm.MaNV" required><option value="">Chọn nhân viên</option><option v-for="item in activeEmployees" :key="item.MaNV" :value="String(item.MaNV)">{{ item.HoTen }}</option></select></label>
       <div class="table-wrap stocktake-table"><table><thead><tr><th>Nguyên liệu</th><th>Tồn sổ sách</th><th>Thực tế kiểm kê</th><th>Đơn vị</th></tr></thead><tbody>
@@ -901,7 +901,7 @@ useResume(async () => {
     </form>
 
     <section v-else-if="modal === 'supplier-history'" class="modal-card inventory-modal wide-modal">
-      <div class="modal-heading"><div><p class="eyebrow">LỊCH SỬ GIAO DỊCH</p><h2>{{ supplierHistory?.supplier?.TenNCC || 'Nhà cung cấp' }}</h2></div><button type="button" class="close-btn" @click="modal = ''">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">LỊCH SỬ GIAO DỊCH</p><h2>{{ supplierHistory?.supplier?.TenNCC || 'Nhà cung cấp' }}</h2></div><button type="button" class="close-btn" @click="modal = ''" aria-label="Đóng">×</button></div>
       <h3 class="history-title">Đơn đặt hàng</h3>
       <div class="table-wrap"><table><thead><tr><th>Mã PO</th><th>Ngày lập</th><th>Cơ sở</th><th>Trạng thái</th></tr></thead><tbody>
         <tr v-if="!supplierHistory?.purchaseOrders?.length"><td colspan="4" class="empty-state">Chưa có đơn đặt hàng.</td></tr>
@@ -918,14 +918,14 @@ useResume(async () => {
     </section>
 
     <form v-else-if="modal === 'recipe'" class="modal-card inventory-modal wide-modal" @submit.prevent="saveRecipe">
-      <div class="modal-heading"><div><p class="eyebrow">CÔNG THỨC MÓN</p><h2>Thiết lập định mức nguyên liệu</h2></div><button type="button" class="close-btn" @click="modal = ''">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">CÔNG THỨC MÓN</p><h2>Thiết lập định mức nguyên liệu</h2></div><button type="button" class="close-btn" @click="modal = ''" aria-label="Đóng">×</button></div>
       <label>Chọn món <select v-model="recipeForm.MaMon" @change="openRecipe(recipes.find(x => Number(x.MaMon) === Number(recipeForm.MaMon)))"><option v-for="item in recipes" :key="item.MaMon" :value="String(item.MaMon)">{{ item.TenMon }}</option></select></label>
-      <div class="inventory-line-heading"><strong>Nguyên liệu cho một đơn vị món</strong><button type="button" class="text-btn" @click="addRecipeLine">＋ Thêm dòng</button></div>
+      <div class="inventory-line-heading"><strong>Nguyên liệu cho một đơn vị món</strong><button type="button" class="text-btn" @click="addRecipeLine">+ Thêm dòng</button></div>
       <div v-for="(line, index) in recipeForm.items" :key="lineKey(line)" class="inventory-form-line recipe-line">
         <label>Nguyên liệu<select v-model="line.MaNL" @change="onRecipeIngredientChange(line)" required><option value="">Chọn nguyên liệu</option><option v-for="item in ingredients.filter(x => x.TrangThai === 'Dang su dung')" :key="item.MaNL" :value="String(item.MaNL)">{{ item.TenNL }}</option></select></label>
         <label>Định lượng<input v-model.number="line.DinhLuong" type="number" min="0.001" step="0.001" required /></label>
         <label>Đơn vị<input v-model.trim="line.DonViTinh" maxlength="30" required /></label>
-        <button type="button" class="line-remove" @click="removeRecipeLine(index)">×</button>
+        <button type="button" class="line-remove" @click="removeRecipeLine(index)" aria-label="Xóa dòng">×</button>
       </div>
       <div class="modal-actions"><button type="button" class="secondary-btn" @click="modal = ''">Hủy</button><button class="primary-btn" type="submit" :disabled="saving">{{ saving ? 'Đang lưu…' : 'Lưu định mức' }}</button></div>
     </form>

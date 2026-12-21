@@ -173,7 +173,7 @@ async function loadItems(opening = false, silent = false) {
     }
     const response = opening === true
       ? await api.openList('/menu-items', { params }, apply, () => {
-          if (id === itemRequest) error.value = 'Chưa cập nhật được thực đơn. Hãy bấm Làm mới dữ liệu.'
+          if (id === itemRequest) error.value = 'Chưa cập nhật được thực đơn. Hãy bấm Làm mới.'
         })
       : await api.get('/menu-items', { params })
     apply(response)
@@ -413,7 +413,7 @@ useResume(() => {
         class="primary-btn"
         @click="openCreate"
       >
-        ＋ Thêm món mới
+        + Thêm món mới
       </button>
     </div>
   </div>
@@ -463,7 +463,7 @@ useResume(() => {
     <div class="filter-field">
       <label>Tìm kiếm món ăn</label>
 
-      <input
+      <input aria-label="Nhập mã hoặc tên món cần tìm"
         v-model="search"
         type="search"
         placeholder="Nhập mã hoặc tên món cần tìm..."
@@ -531,7 +531,7 @@ useResume(() => {
         @click="loadItems()"
         :disabled="loading"
       >
-        ↻ {{ loading ? 'Đang tải...' : 'Làm mới dữ liệu' }}
+        ↻ {{ loading ? 'Đang tải...' : 'Làm mới' }}
       </button>
     </div>
 

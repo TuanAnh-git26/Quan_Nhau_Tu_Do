@@ -241,7 +241,7 @@ useResume(async () => {
   <div class="ui-view ui-view--reservations">
   <div class="module-header page-heading">
     <PageIntro page="reservations" />
-    <div class="page-heading-actions"><button class="primary-btn" @click="openCreate">＋ Tạo phiếu đặt bàn</button></div>
+    <div class="page-heading-actions"><button class="primary-btn" @click="openCreate">+ Tạo phiếu đặt bàn</button></div>
   </div>
 
   <div v-if="error" class="alert error">{{ error }}</div>
@@ -249,7 +249,7 @@ useResume(async () => {
 
   <section class="panel reservation-toolbar">
     <div class="filter-field"><label>Cơ sở</label><select v-model="selectedBranch"><option v-for="b in branches" :key="b.MaCS" :value="String(b.MaCS)">{{ b.TenCS }}</option></select></div>
-    <div class="filter-field"><label>Tìm khách / mã phiếu</label><input v-model="search" placeholder="Tên khách, số điện thoại, mã phiếu..." /></div>
+    <div class="filter-field"><label>Tìm khách / mã phiếu</label><input aria-label="Tên khách, số điện thoại, mã phiếu" type="search" v-model="search" placeholder="Tên khách, số điện thoại, mã phiếu..." /></div>
     <div class="filter-field"><label>Trạng thái</label><select v-model="statusFilter"><option value="">Tất cả trạng thái</option><option value="Cho xac nhan">Chờ xác nhận</option><option value="Da xac nhan">Đã xác nhận</option><option value="Khach da den">Khách đã đến</option><option value="Hoan tat">Hoàn tất</option><option value="Da huy">Đã hủy</option></select></div>
     <div class="filter-field toolbar-action"><label>&nbsp;</label><button class="secondary-btn" :disabled="loading" @click="loadBranchData">↻ Làm mới</button></div>
   </section>
@@ -275,7 +275,7 @@ useResume(async () => {
             <td>{{ item.SoNguoi }} người</td><td>{{ item.DanhSachBanText || '—' }}<small class="sub-cell">{{ item.DanhSachKhuVucText || '' }}</small></td>
             <td>{{ item.NhanVienPhuTrach || 'Chưa phân công' }}</td>
             <td><span class="tag" :class="statusClass(item.TrangThai)">{{ statusLabel(item.TrangThai) }}</span></td>
-            <td><div class="actions"><button v-if="['Cho xac nhan','Da xac nhan'].includes(item.TrangThai)" class="text-btn" @click="openEdit(item)">Sửa</button><button v-if="item.TrangThai === 'Cho xac nhan'" class="text-btn" @click="changeStatus(item, 'Da xac nhan')">Xác nhận</button><button v-if="item.TrangThai === 'Da xac nhan'" class="text-btn" @click="changeStatus(item, 'Khach da den')">Khách đến</button><button v-if="item.TrangThai === 'Khach da den'" class="text-btn" @click="changeStatus(item, 'Hoan tat')">Hoàn tất</button><button v-if="['Cho xac nhan','Da xac nhan'].includes(item.TrangThai)" class="text-btn danger-text" @click="cancelReservation(item)">Hủy</button></div></td>
+            <td><div class="actions"><button v-if="['Cho xac nhan','Da xac nhan'].includes(item.TrangThai)" class="text-btn danger-text" @click="openEdit(item)">Sửa</button><button v-if="item.TrangThai === 'Cho xac nhan'" class="text-btn" @click="changeStatus(item, 'Da xac nhan')">Xác nhận</button><button v-if="item.TrangThai === 'Da xac nhan'" class="text-btn" @click="changeStatus(item, 'Khach da den')">Khách đến</button><button v-if="item.TrangThai === 'Khach da den'" class="text-btn" @click="changeStatus(item, 'Hoan tat')">Hoàn tất</button><button v-if="['Cho xac nhan','Da xac nhan'].includes(item.TrangThai)" class="text-btn danger-text" @click="cancelReservation(item)">Hủy</button></div></td>
           </tr>
         </tbody>
       </table>
@@ -285,7 +285,7 @@ useResume(async () => {
 
   <div v-if="modalOpen" class="modal-backdrop" @click.self="modalOpen = false">
     <form class="modal-card reservation-modal" @submit.prevent="saveReservation">
-      <div class="modal-heading"><div><p class="eyebrow">ĐẶT CHỖ NHÀ HÀNG</p><h2>{{ editingId ? `Cập nhật phiếu #${editingId}` : 'Tạo phiếu đặt bàn' }}</h2></div><button type="button" class="close-btn" @click="modalOpen = false">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">ĐẶT CHỖ NHÀ HÀNG</p><h2>{{ editingId ? `Cập nhật phiếu #${editingId}` : 'Tạo phiếu đặt bàn' }}</h2></div><button type="button" class="close-btn" @click="modalOpen = false" aria-label="Đóng">×</button></div>
       <div class="reservation-form-grid">
         <label>Họ tên khách <span>*</span><input v-model.trim="form.HoTen" required maxlength="150" placeholder="Nhập tên khách hàng" /></label>
         <label>Số điện thoại *<input required type="tel" v-model.trim="form.SDT" maxlength="20" placeholder="Số điện thoại liên hệ" /></label>

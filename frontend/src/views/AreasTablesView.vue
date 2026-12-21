@@ -234,7 +234,7 @@ useResume(async () => {
     </div>
     <div class="filter-field">
       <label>Tìm bàn</label>
-      <input v-model="search" placeholder="Nhập mã hoặc số bàn..." />
+      <input aria-label="Nhập mã hoặc số bàn" type="search" v-model="search" placeholder="Nhập mã hoặc số bàn..." />
     </div>
     <div class="filter-field">
       <label>Trạng thái bàn</label>
@@ -251,7 +251,7 @@ useResume(async () => {
   <section class="panel table-panel">
     <div class="panel-heading">
       <div><h2>Danh sách khu vực</h2><p class="panel-subtitle">{{ areas.length }} khu vực · Mã khu vực tăng dần</p></div>
-      <button class="primary-btn" @click="openCreateArea">＋ Thêm khu vực</button>
+      <button class="primary-btn" @click="openCreateArea">+ Thêm khu vực</button>
     </div>
     <div class="table-wrap">
       <table>
@@ -276,7 +276,7 @@ useResume(async () => {
   <section class="panel table-panel">
     <div class="panel-heading">
       <div><h2>Danh sách bàn</h2><p class="panel-subtitle">{{ filteredTables.length }} bàn phù hợp · Mã bàn tăng dần</p></div>
-      <button class="primary-btn" :disabled="!activeAreas.length" @click="openCreateTable">＋ Thêm bàn</button>
+      <button class="primary-btn" :disabled="!activeAreas.length" @click="openCreateTable">+ Thêm bàn</button>
     </div>
     <div class="table-wrap">
       <table>
@@ -300,7 +300,7 @@ useResume(async () => {
 
   <div v-if="areaModal" class="modal-backdrop" @click.self="areaModal = false">
     <form class="modal-card" @submit.prevent="saveArea">
-      <div class="modal-heading"><div><p class="eyebrow">THIẾT LẬP SƠ ĐỒ</p><h2>{{ editingAreaId ? 'Cập nhật khu vực' : 'Thêm khu vực' }}</h2></div><button type="button" class="close-btn" @click="areaModal = false">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">THIẾT LẬP SƠ ĐỒ</p><h2>{{ editingAreaId ? 'Cập nhật khu vực' : 'Thêm khu vực' }}</h2></div><button type="button" class="close-btn" @click="areaModal = false" aria-label="Đóng">×</button></div>
       <label>Tên khu vực <span>*</span><input v-model.trim="areaForm.TenKV" required maxlength="120" placeholder="Ví dụ: Tầng 1, Sân vườn..." /></label>
       <label>Cơ sở <select v-model="areaForm.MaCS" required><option v-for="b in branches" :key="b.MaCS" :value="String(b.MaCS)">{{ b.TenCS }}</option></select></label>
       <label>Trạng thái <select v-model="areaForm.TrangThai"><option value="Dang hoat dong">Đang hoạt động</option><option value="Ngung hoat dong">Ngừng hoạt động</option></select></label>
@@ -310,7 +310,7 @@ useResume(async () => {
 
   <div v-if="tableModal" class="modal-backdrop" @click.self="tableModal = false">
     <form class="modal-card" @submit.prevent="saveTable">
-      <div class="modal-heading"><div><p class="eyebrow">THIẾT LẬP SƠ ĐỒ</p><h2>{{ editingTableId ? 'Cập nhật bàn' : 'Thêm bàn mới' }}</h2></div><button type="button" class="close-btn" @click="tableModal = false">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">THIẾT LẬP SƠ ĐỒ</p><h2>{{ editingTableId ? 'Cập nhật bàn' : 'Thêm bàn mới' }}</h2></div><button type="button" class="close-btn" @click="tableModal = false" aria-label="Đóng">×</button></div>
       <label>Số bàn <span>*</span><input v-model.trim="tableForm.SoBan" required maxlength="30" placeholder="Ví dụ: B01" /></label>
       <label>Khu vực <select v-model="tableForm.MaKV" required><option value="" disabled>Chọn khu vực</option><option v-for="a in activeAreas" :key="a.MaKV" :value="String(a.MaKV)">{{ a.TenKV }}</option></select></label>
       <label>Sức chứa (khách) <input v-model.number="tableForm.SoCho" type="number" min="1" max="1000" required /></label>

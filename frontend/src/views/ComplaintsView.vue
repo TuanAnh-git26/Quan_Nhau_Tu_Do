@@ -138,7 +138,7 @@ useResume(() => {
       <div class="filters">
         <label>Cơ sở<select v-model="branchId" @change="changeBranch"><option v-for="b in branches" :key="b.MaCS" :value="String(b.MaCS)">{{ b.TenCS }}</option></select></label>
         <label>Trạng thái<select v-model="statusFilter" @change="applyFilter"><option value="">Tất cả</option><option v-for="(name,id) in statuses" :key="id" :value="id">{{ name }}</option></select></label>
-        <label class="wide">Tìm kiếm<input v-model="q" placeholder="Bàn, nội dung phản ánh..." @keyup.enter="applyFilter"></label>
+        <label class="wide">Tìm kiếm<input aria-label="Bàn, nội dung phản ánh" type="search" v-model="q" placeholder="Bàn, nội dung phản ánh..." @keyup.enter="applyFilter"></label>
         <button class="btn" :disabled="loading" @click="applyFilter">Lọc</button>
         <button class="btn" :disabled="loading" @click="loadRows">↻ Làm mới</button>
       </div>

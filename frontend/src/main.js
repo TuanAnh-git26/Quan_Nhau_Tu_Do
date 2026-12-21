@@ -4,6 +4,7 @@ import router from './router'
 
 import './style.css'
 import './styles/ui-ux-pro-max.css'
+import './styles/controls.css'
 
 const app = createApp(App)
 

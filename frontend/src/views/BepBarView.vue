@@ -311,10 +311,7 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
           <option value="Hoan tat">Hoàn tất</option>
           <option value="Tat ca">Tất cả trạng thái</option>
         </select>
-        <label class="kitchen-search">
-          <span>⌕</span>
-          <input v-model="search" type="search" aria-label="Tìm theo bàn, món, order" placeholder="Tìm theo bàn, món, order..." />
-        </label>
+        <input class="kitchen-search" v-model="search" type="search" aria-label="Tìm theo bàn, món, order" placeholder="Tìm theo bàn, món, order..." />
       </div>
     </div>
 
@@ -491,9 +488,6 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
 .kitchen-toolbar { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin:0 0 13px; }
 .board-title h2 { margin:0; color:#203348; font-size:15px; }
 .board-title span { display:block; margin-top:5px; color:#94a0ad; font-size:10px; }
-.kitchen-search { display:flex; align-items:center; gap:8px; width:260px; height:36px; padding:0 11px; border:1px solid #e1e7ed; border-radius:8px; background:#fff; color:#9aa7b3; }
-.kitchen-search span { font-size:20px; }
-.kitchen-search input { width:100%; border:0; outline:0; color:#33485c; font-size:11px; background:transparent; }
 .kitchen-board { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:13px; align-items:start; }
 .board-column { min-height:390px; padding:12px; border:1px solid #e4eaf0; border-radius:11px; background:#f8fafc; }
 .column-header { display:flex; align-items:center; justify-content:space-between; padding:2px 2px 12px; border-bottom:1px solid #e6ebf0; margin-bottom:11px; }

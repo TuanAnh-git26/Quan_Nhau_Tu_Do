@@ -137,7 +137,7 @@ button:disabled { opacity: .53; cursor: not-allowed !important; }
 .app-shell .ui-view .price-cell { color:#88501f; font-weight:700; }
 
 /* Forms and buttons: accessible focus, clear disabled state, 44px touch targets. */
-.app-shell .ui-view :is(input:not([type='checkbox']):not([type='radio']), select, textarea) { max-width:100%; min-height:44px; border:1px solid #becfdb; border-radius:9px; background:#fff; color:#18394f; font-size:13px; transition:border-color var(--ui-ease),box-shadow var(--ui-ease); }
+.app-shell .ui-view :is(input:not([type='checkbox']):not([type='radio']), select, textarea) { max-width:100%; min-height:44px; border:1px solid #becfdb; border-radius:9px; background-color:#fff; color:#18394f; font-size:13px; transition:border-color var(--ui-ease),box-shadow var(--ui-ease); }
 .app-shell .ui-view textarea { min-height:95px; line-height:1.6; resize:vertical; }
 .app-shell .ui-view :is(input:not([type='checkbox']):not([type='radio']),select,textarea):focus { border-color:#2d779d; box-shadow:0 0 0 3px rgba(45,119,157,.15); outline:none; }
 .app-shell .ui-view input::placeholder, .app-shell .ui-view textarea::placeholder { color:#75899a; }
@@ -198,12 +198,6 @@ button:disabled { opacity: .53; cursor: not-allowed !important; }
 .app-shell .ui-view .kitchen-filters { display:flex; flex:1 1 620px; justify-content:flex-end; min-width:0; flex-wrap:wrap; }
 .app-shell .ui-view .kitchen-filters > select { width:auto; max-width:100%; min-width:0; }
 .app-shell .ui-view .kitchen-filters .kitchen-search { flex:0 1 350px; width:100%; min-width:0; height:44px; border-color:#bdcdd8; }
-.app-shell .ui-view .kitchen-filters .kitchen-search input[type=search],
-.app-shell .ui-view .kitchen-filters .kitchen-search input[type=search]:focus {
-  flex:1 1 0%; width:0; min-width:0; min-height:0; height:100%; padding:0; margin:0;
-  outline:none; border:0; box-shadow:none; background:transparent;
-}
-.app-shell .ui-view .kitchen-search:focus-within { border-color:var(--ui-primary); box-shadow:0 0 0 3px #22567522; }
 .app-shell .ui-view :is(.cashier-filters,.order-search-row) { display:flex; flex-wrap:wrap; gap:8px; max-width:none; }
 .app-shell .ui-view :is(.cashier-filters,.order-search-row) :is(input,select) { flex:1 1 156px; min-width:0; }
 .app-shell .ui-view :is(.cashier-filters,.order-search-row) input:not([type=date]) { flex-basis:210px; }

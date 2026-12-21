@@ -305,7 +305,7 @@ useResume(() => {
 
     <div class="page-heading-actions">
       <button class="primary-btn" @click="openCreate">
-        ＋ Thêm danh mục
+        + Thêm danh mục
       </button>
     </div>
   </div>
@@ -354,7 +354,7 @@ useResume(() => {
   <section class="panel filter-panel">
     <div class="filter-field">
       <label>Tìm kiếm danh mục</label>
-      <input
+      <input aria-label="Nhập mã hoặc tên danh mục"
         v-model="search"
         type="search"
         placeholder="Nhập mã hoặc tên danh mục..."

@@ -409,7 +409,7 @@ useResume(() => {
   <PaginationBar v-if="ready.length > PAGE_SIZE" v-model:page="readyPage" :total="ready.length" />
   <div class="module-header page-heading">
     <PageIntro page="orders" />
-    <div class="page-heading-actions"><button class="secondary-btn" :disabled="loading" @click="refreshAll">↻ Làm mới dữ liệu</button></div>
+    <div class="page-heading-actions"><button class="secondary-btn" :disabled="loading" @click="refreshAll">↻ Làm mới</button></div>
   </div>
   <div v-if="error" class="alert error">{{ error }}</div>
   <div v-if="success" class="alert success">{{ success }}</div>
@@ -418,9 +418,9 @@ useResume(() => {
     <div class="filter-field"><label>Cơ sở</label><select v-model="selectedBranch"><option v-for="b in branches" :key="b.MaCS" :value="String(b.MaCS)">{{ b.TenCS }}</option></select></div>
     <div class="filter-field"><label>Nhân viên lập order</label><select v-model="selectedEmployee"><option value="">Chọn nhân viên</option><option v-for="e in employees" :key="e.MaNV" :value="String(e.MaNV)">{{ e.HoTen }} · #{{ e.MaNV }}</option></select></div>
     <div class="filter-field"><label>Bàn đang thao tác</label><select v-model="selectedTable"><option value="">Chọn bàn</option><option v-for="t in selectableTables" :key="t.MaBan" :value="String(t.MaBan)">{{ t.SoBan }} · {{ t.TenKV }} · {{ tableStatusText(t.TrangThai) }}</option></select></div>
-    <div class="filter-field"><label>&nbsp;</label><button class="primary-btn" :disabled="saving || held || !can('UC2.2') || !selectedTable || !selectedEmployee" @click="createOrOpenOrder">{{ held ? 'Cần nhận khách ở Đặt bàn' : '＋ Mở order cho bàn' }}</button></div>
+    <div class="filter-field"><label>&nbsp;</label><button class="primary-btn" :disabled="saving || held || !can('UC2.2') || !selectedTable || !selectedEmployee" @click="createOrOpenOrder">{{ held ? 'Cần nhận khách ở Đặt bàn' : '+ Mở order cho bàn' }}</button></div>
   </section>
-  <div v-if="!employees.length && selectedBranch" class="alert error employee-warning">Cơ sở chưa có nhân viên phụ trách order. <button class="secondary-btn" @click="employeeModal = true">＋ Tạo nhân viên phụ trách</button></div>
+  <div v-if="!employees.length && selectedBranch" class="alert error employee-warning">Cơ sở chưa có nhân viên phụ trách order. <button class="secondary-btn" @click="employeeModal = true">+ Tạo nhân viên phụ trách</button></div>
 
   <section class="panel table-selector-panel">
     <div class="panel-heading"><div><h2>Sơ đồ bàn</h2><p class="panel-subtitle">Chọn bàn cần lập order. Bàn đang phục vụ có thể mở order đang hoạt động.</p></div><span class="result-count">{{ tables.length }} bàn</span></div>
@@ -436,14 +436,14 @@ useResume(() => {
   <div class="pos-workspace">
     <section class="panel menu-picker-panel">
       <div class="panel-heading"><div><h2>Chọn món</h2><p class="panel-subtitle">Chỉ hiển thị món đang bán và đã có giá tại cơ sở.</p></div><span class="result-count">{{ availableMenu.length }} món</span></div>
-      <div class="menu-picker-tools"><input v-model="menuSearch" placeholder="Tìm mã món hoặc tên món..." /><select v-model="categoryFilter"><option value="">Tất cả danh mục</option><option v-for="c in categories" :key="c.MaDM" :value="String(c.MaDM)">{{ c.TenDM }}</option></select></div>
+      <div class="menu-picker-tools"><input aria-label="Tìm mã món hoặc tên món" type="search" v-model="menuSearch" placeholder="Tìm mã món hoặc tên món..." /><select v-model="categoryFilter"><option value="">Tất cả danh mục</option><option v-for="c in categories" :key="c.MaDM" :value="String(c.MaDM)">{{ c.TenDM }}</option></select></div>
       <div v-if="!paginatedMenu.length" class="empty-state">Không có món phù hợp hoặc cơ sở chưa được thiết lập giá bán.</div>
       <div v-else class="pos-menu-grid">
         <article v-for="m in paginatedMenu" :key="m.MaMon" class="pos-menu-card"><div class="pos-menu-icon">{{ (m.TenMon || 'M').slice(0,1) }}</div><div class="pos-menu-info"><small>#{{ m.MaMon }} · {{ m.TenDM }}</small><strong>{{ m.TenMon }}</strong><span>{{ money(m.DonGia) }} / {{ m.DonViTinh }}</span></div><button class="add-menu-btn" :disabled="!orderCanAdd || saving" @click="addMenuItem(m)">＋</button></article>
       </div>
       <div v-if="availableMenu.length" class="pos-pagination"><span>Trang {{ menuPage }} / {{ menuPageCount }}</span><div><button :disabled="menuPage <= 1" @click="menuPage--">Trước</button><button :disabled="menuPage >= menuPageCount" @click="menuPage++">Sau</button></div></div>
       <div class="add-note-row"><label>Số lượng mặc định<input v-model.number="addQuantity" type="number" min="1" max="999" /></label><label>Ghi chú món<input v-model="addNote" placeholder="Ví dụ: không cay, ít đá..." /></label></div>
-      <p class="form-hint">Chọn dấu ＋ trên món để thêm vào order đang mở. Giá món được lấy từ cơ sở dữ liệu, không nhập từ trình duyệt.</p>
+      <p class="form-hint">Chọn dấu + trên món để thêm vào order đang mở. Giá món được lấy từ cơ sở dữ liệu, không nhập từ trình duyệt.</p>
     </section>
 
     <section class="panel current-order-panel">
@@ -470,7 +470,7 @@ useResume(() => {
     <div class="panel-heading"><div><h2>Order đang hoạt động</h2><p class="panel-subtitle">Các phiếu đang soạn, đã gửi hoặc đang chờ thanh toán.</p></div><span class="result-count">{{ filteredOrders.length }} order</span></div>
     <div class="order-search-row">
       <input type="date" aria-label="Từ ngày" v-model="fromDay"><input type="date" aria-label="Đến ngày" v-model="toDay">
-      <select v-model="orderState"><option value="">Mọi trạng thái</option><option value="Dang mo">Đang mở</option><option value="Da gui">Đã gửi</option><option value="Dang thanh toan">Đang thanh toán</option></select><input v-model="orderSearch" placeholder="Tìm theo mã order, số bàn, khu vực..." /></div>
+      <select v-model="orderState"><option value="">Mọi trạng thái</option><option value="Dang mo">Đang mở</option><option value="Da gui">Đã gửi</option><option value="Dang thanh toan">Đang thanh toán</option></select><input aria-label="Tìm theo mã order, số bàn, khu vực" type="search" v-model="orderSearch" placeholder="Tìm theo mã order, số bàn, khu vực..." /></div>
     <div class="table-wrap"><table><thead><tr><th>Mã order</th><th>Bàn</th><th>Khu vực</th><th>Nhân viên</th><th>Thời gian</th><th>Số lượng</th><th>Tạm tính</th><th>Trạng thái</th><th></th></tr></thead><tbody>
       <tr v-if="!paginatedOrders.length"><td colspan="9" class="empty-state">Chưa có order đang hoạt động.</td></tr>
       <tr v-for="o in paginatedOrders" :key="o.MaOrder"><td class="code-cell">#{{ o.MaOrder }}</td><td><strong>{{ o.SoBan }}</strong></td><td>{{ o.TenKV }}</td><td>{{ o.NhanVienPhuTrach }}</td><td>{{ dateText(o.ThoiGianTao) }}</td><td>{{ o.TongSoLuong || 0 }}</td><td class="price-cell">{{ money(o.TamTinh) }}</td><td><span class="tag" :class="statusClass(o.TrangThai)">{{ statusText(o.TrangThai) }}</span></td><td><button class="text-btn" @click="openOrder(o)">Chi tiết</button></td></tr>
@@ -482,7 +482,7 @@ useResume(() => {
     <form class="modal-card" @submit.prevent="submitSupervisorApproval">
       <div class="modal-heading">
         <div><p class="eyebrow">PHÊ DUYỆT THAY ĐỔI MÓN</p><h2>Chọn Giám sát / Quản lý</h2></div>
-        <button type="button" class="close-btn" @click="supervisorModal = false">×</button>
+        <button type="button" class="close-btn" @click="supervisorModal = false" aria-label="Đóng">×</button>
       </div>
       <p class="form-hint">Món đã nhận hoặc đang chế biến cần Giám sát/Quản lý cùng cơ sở phê duyệt trước khi sửa hoặc hủy.</p>
       <label>Người phê duyệt <span>*</span>
@@ -503,7 +503,7 @@ useResume(() => {
     </form>
   </div>
 
-  <div v-if="employeeModal" class="modal-backdrop" @click.self="employeeModal = false"><form class="modal-card" @submit.prevent="createQuickEmployee"><div class="modal-heading"><div><p class="eyebrow">NHÂN SỰ PHỤ TRÁCH ORDER</p><h2>Tạo nhân viên dùng cho demo</h2></div><button type="button" class="close-btn" @click="employeeModal = false">×</button></div><p class="form-hint">Tạo hồ sơ tối thiểu để ghi nhận nhân viên lập order. Bạn có thể bổ sung hồ sơ tại mục Nhân sự và tiền lương.</p><label>Họ tên nhân viên <span>*</span><input v-model.trim="employeeName" required maxlength="150" placeholder="Nhập họ tên" /></label><label>Số điện thoại<input v-model.trim="employeePhone" maxlength="20" placeholder="Không bắt buộc" /></label><div class="modal-actions"><button type="button" class="secondary-btn" @click="employeeModal = false">Hủy</button><button type="submit" class="primary-btn" :disabled="saving">{{ saving ? 'Đang lưu...' : 'Tạo nhân viên' }}</button></div></form></div>
+  <div v-if="employeeModal" class="modal-backdrop" @click.self="employeeModal = false"><form class="modal-card" @submit.prevent="createQuickEmployee"><div class="modal-heading"><div><p class="eyebrow">NHÂN SỰ PHỤ TRÁCH ORDER</p><h2>Tạo nhân viên dùng cho demo</h2></div><button type="button" class="close-btn" @click="employeeModal = false" aria-label="Đóng">×</button></div><p class="form-hint">Tạo hồ sơ tối thiểu để ghi nhận nhân viên lập order. Bạn có thể bổ sung hồ sơ tại mục Nhân sự và tiền lương.</p><label>Họ tên nhân viên <span>*</span><input v-model.trim="employeeName" required maxlength="150" placeholder="Nhập họ tên" /></label><label>Số điện thoại<input v-model.trim="employeePhone" maxlength="20" placeholder="Không bắt buộc" /></label><div class="modal-actions"><button type="button" class="secondary-btn" @click="employeeModal = false">Hủy</button><button type="submit" class="primary-btn" :disabled="saving">{{ saving ? 'Đang lưu...' : 'Tạo nhân viên' }}</button></div></form></div>
 
   </div>
 </template>

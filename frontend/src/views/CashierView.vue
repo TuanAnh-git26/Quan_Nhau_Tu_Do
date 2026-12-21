@@ -52,7 +52,7 @@
               <input type="date" v-model="fromDay" aria-label="Từ ngày" @change="loadOrders(1)">
               <input type="date" v-model="toDay" aria-label="Đến ngày" @change="loadOrders(1)">
               <select v-model="state" @change="loadOrders(1)"><option value="">Mọi trạng thái</option><option value="Da gui">Đã gửi</option><option value="Dang thanh toan">Đang thanh toán</option></select>
-              <input v-model="orderSearch" @keyup.enter="loadOrders(1)" placeholder="Tìm bàn / mã order" class="w-48 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input aria-label="Tìm bàn / mã order" type="search" v-model="orderSearch" @keyup.enter="loadOrders(1)" placeholder="Tìm bàn / mã order" class="w-48 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
               <button type="button" @click="loadOrders(1)" class="rounded-lg bg-slate-800 px-3 py-2 text-sm font-semibold text-white">Tìm</button>
             </div>
           </div>
@@ -115,7 +115,7 @@
           </div>
           <div class="mb-3 cashier-filters">
             <select v-model="invoiceStatus" @change="loadInvoices(1)" class="rounded-lg border border-slate-300 px-3 py-2 text-sm"><option value="">Tất cả trạng thái</option><option value="Dang mo">Đang mở</option><option value="Da thanh toan">Đã thanh toán</option><option value="Da huy">Đã hủy / đã gộp</option></select>
-            <input v-model="invoiceSearch" @keyup.enter="loadInvoices(1)" placeholder="Mã hóa đơn / thu ngân" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            <input aria-label="Mã hóa đơn / thu ngân" type="search" v-model="invoiceSearch" @keyup.enter="loadInvoices(1)" placeholder="Mã hóa đơn / thu ngân" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
             <button type="button" @click="loadInvoices(1)" class="rounded-lg bg-slate-800 px-3 py-2 text-sm font-semibold text-white">Tìm</button>
           </div>
           <div class="overflow-x-auto">

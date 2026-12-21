@@ -200,7 +200,7 @@ useResume(() => {
       <button v-for="t in tabs" :key="t.id" class="rounded-lg px-3 py-2 text-xs font-semibold" :class="tab === t.id ? 'bg-slate-800 text-white' : 'hover:bg-slate-100'" @click="selectTab(t.id)">{{ t.label }}</button>
     </div>
     <section class="rounded-xl border bg-white p-4">
-      <div class="mb-4 flex flex-wrap items-end gap-3">
+      <div class="filter-bar mb-4 flex flex-wrap items-end gap-3">
         <label class="min-w-48 flex-1 text-xs font-semibold">Cơ sở<select v-model="branch" class="mt-1 w-full rounded-lg border p-2" @change="selectBranch"><option v-for="b in branches" :key="b.MaCS" :value="String(b.MaCS)">{{ b.TenCS }}</option></select></label>
         <label v-if="needsEmployee" class="min-w-48 flex-1 text-xs font-semibold">Nhân viên thực hiện<select v-model="employee" :disabled="!isAdmin" class="mt-1 w-full rounded-lg border p-2"><option value="">Chọn nhân viên</option><option v-for="v in employees" :key="v.MaNV" :value="String(v.MaNV)">{{ v.HoTen }}</option></select></label>
         <label v-if="['overview', 'vouchers', 'reconciliation'].includes(tab)" class="text-xs font-semibold">Từ ngày<input v-model="from" type="date" class="mt-1 rounded-lg border p-2" /></label>
@@ -208,7 +208,7 @@ useResume(() => {
         <button class="rounded-lg border px-3 py-2 text-sm" @click="page = 1; load()">Lọc</button>
         <button v-if="mayCreate" :disabled="busy || (needsEmployee && !employee)" class="rounded-lg bg-slate-800 px-3 py-2 text-sm text-white" @click="open()">+ Tạo mới</button>
       </div>
-      <div v-if="tab === 'overview'" class="grid gap-3 md:grid-cols-3">
+      <div v-if="tab === 'overview'" class="finance-metrics grid gap-3 md:grid-cols-3">
         <div v-for="[key, title] in [['DoanhThuThanhToan', 'Doanh thu đã thanh toán'], ['ThuKhac', 'Thu nhập khác'], ['ChiKhac', 'Chi khác đã duyệt'], ['TongThu', 'Tổng thu'], ['ChenhLechThuChi', 'Chênh lệch thu – chi'], ['GiaoDichThanhCong', 'Giao dịch thành công']]" :key="key" class="rounded-xl bg-slate-50 p-5"><p class="text-sm text-slate-500"><IncomeLabel v-if="key === 'ThuKhac'" /><span v-else>{{ title }}</span></p><strong class="mt-2 block text-2xl">{{ key === 'GiaoDichThanhCong' ? stats[key] || 0 : cash(stats[key]) }}</strong></div>
         <p class="text-xs text-slate-500 md:col-span-3">Chênh lệch thu – chi chưa phải lợi nhuận vì chưa trừ đầy đủ giá vốn và chi phí vận hành.</p>
       </div>
@@ -218,11 +218,11 @@ useResume(() => {
           <tbody><tr v-for="row in rows" :key="row.MaPhieuThuChi || row.MaKM || row.MaKHNS || row.MaBC" class="border-t">
             <td v-for="[key] in columns" :key="key" class="p-3">{{ format(key, row[key]) }}</td><td class="min-w-44 p-3"><div class="flex flex-wrap gap-1">
               <span v-if="needsEmployee && row.TrangThai === 'Cho duyet' && (!employee || ownDocument(row))">{{ employee ? 'Chờ người khác duyệt' : 'Chọn người duyệt' }}</span>
-              <template v-else-if="tab === 'vouchers' && row.TrangThai === 'Cho duyet'"><button class="rounded border px-2 py-1" @click="transition(row, 'Da duyet')">Duyệt</button><button class="rounded border px-2 py-1" @click="transition(row, 'Tu choi')">Từ chối</button></template>
-              <template v-else-if="tab === 'promotions'"><button v-if="row.TrangThai === 'Nhap'" class="rounded border px-2 py-1" @click="open(row)">Sửa</button><button v-if="row.TrangThai === 'Nhap'" class="rounded border px-2 py-1" @click="transition(row, 'Cho duyet')">Trình</button><button v-if="row.TrangThai === 'Cho duyet'" class="rounded border px-2 py-1" @click="transition(row, 'Dang ap dung')">Duyệt</button><button v-if="row.TrangThai === 'Dang ap dung'" class="rounded border px-2 py-1" @click="transition(row, 'Ket thuc')">Kết thúc</button>
+              <template v-else-if="tab === 'vouchers' && row.TrangThai === 'Cho duyet'"><button class="rounded border px-2 py-1" @click="transition(row, 'Da duyet')">Duyệt</button><button class="rounded border px-2 py-1 danger-text" @click="transition(row, 'Tu choi')">Từ chối</button></template>
+              <template v-else-if="tab === 'promotions'"><button v-if="row.TrangThai === 'Nhap'" class="rounded border px-2 py-1" @click="open(row)">Sửa</button><button v-if="row.TrangThai === 'Nhap'" class="rounded border px-2 py-1" @click="transition(row, 'Cho duyet')">Trình</button><button v-if="row.TrangThai === 'Cho duyet'" class="rounded border px-2 py-1" @click="transition(row, 'Dang ap dung')">Duyệt</button><button v-if="row.TrangThai === 'Dang ap dung'" class="rounded border px-2 py-1 danger-text" @click="transition(row, 'Ket thuc')">Kết thúc</button>
                 <button v-if="['Nhap','Cho duyet'].includes(row.TrangThai)" class="rounded border px-2 py-1 text-rose-600" @click="transition(row, 'Da huy')">Hủy</button>
               </template>
-              <template v-else-if="tab === 'budgets'"><button v-if="row.TrangThai === 'Nhap'" class="rounded border px-2 py-1" @click="transition(row, 'Cho duyet')">Trình</button><button v-if="row.TrangThai === 'Cho duyet'" class="rounded border px-2 py-1" @click="transition(row, 'Da duyet')">Duyệt</button><button v-if="row.TrangThai === 'Cho duyet'" class="rounded border px-2 py-1" @click="transition(row, 'Tu choi')">Từ chối</button></template>
+              <template v-else-if="tab === 'budgets'"><button v-if="row.TrangThai === 'Nhap'" class="rounded border px-2 py-1" @click="transition(row, 'Cho duyet')">Trình</button><button v-if="row.TrangThai === 'Cho duyet'" class="rounded border px-2 py-1" @click="transition(row, 'Da duyet')">Duyệt</button><button v-if="row.TrangThai === 'Cho duyet'" class="rounded border px-2 py-1 danger-text" @click="transition(row, 'Tu choi')">Từ chối</button></template>
             </div></td></tr><tr v-if="!rows.length"><td :colspan="columns.length + 1" class="p-8 text-center text-slate-500">{{ busy ? 'Đang tải...' : 'Không có dữ liệu.' }}</td></tr></tbody>
         </table></div>
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs"><span>Hiển thị {{ total ? (page - 1) * pageSize + 1 : 0 }}–{{ Math.min(page * pageSize, total) }} trong {{ total }} kết quả</span>
@@ -231,7 +231,7 @@ useResume(() => {
       </template>
     </section>
     <div v-if="modal" class="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4" @click.self="modal = false">
-      <form class="w-full max-w-xl space-y-3 rounded-xl bg-white p-5 shadow-xl" @submit.prevent="save"><div class="flex justify-between"><h2 class="text-lg font-bold">{{ editId ? 'Cập nhật' : 'Tạo mới' }} · {{ tabs.find(t => t.id === tab)?.label }}</h2><button type="button" @click="modal = false">✕</button></div>
+      <form class="w-full max-w-xl space-y-3 rounded-xl bg-white p-5 shadow-xl" @submit.prevent="save"><div class="flex justify-between"><h2 class="text-lg font-bold">{{ editId ? 'Cập nhật' : 'Tạo mới' }} · {{ tabs.find(t => t.id === tab)?.label }}</h2><button type="button" @click="modal = false" aria-label="Đóng">×</button></div>
         <p v-if="error" role="alert" class="text-sm text-rose-600">{{ error }}</p>
         <label v-for="[key, title, kind, options] in fields" :key="key" class="block text-xs font-semibold">{{ title }}<select v-if="kind === 'list'" v-model="form[key]" class="mt-1 w-full rounded border p-2"><option v-for="o in options" :key="o" :value="o">{{ o }}</option></select><input v-else v-model="form[key]" :type="kind" :step="kind === 'number' ? '0.01' : undefined" class="mt-1 w-full rounded border p-2" /></label>
         <div class="flex justify-end gap-2"><button type="button" class="rounded border px-4 py-2" @click="modal = false">Hủy</button><button :disabled="busy" type="submit" class="rounded bg-slate-800 px-4 py-2 text-white">Lưu</button></div>
