@@ -1,4 +1,6 @@
 <script setup>
+import IncomeLabel from '../components/IncomeLabel.vue'
+import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
 import { PAGE_SIZE } from '../services/paging'
@@ -47,7 +49,7 @@ const columns = computed(() => ({
   promotions: [['MaKM', 'Mã'], ['TenKM', 'Chương trình'], ['HinhThuc', 'Hình thức'], ['GiaTri', 'Giá trị'], ['NgayBD', 'Bắt đầu'], ['NgayKT', 'Kết thúc'], ['NganSach', 'Ngân sách'], ['TrangThai', 'Trạng thái']],
   performance: [['MaKM', 'Mã'], ['TenKM', 'Chương trình'], ['SoHoaDon', 'Đã thanh toán'], ['DoanhThuKM','Doanh thu hóa đơn ưu đãi'], ['ChenhDoanhThu','Chênh doanh thu cơ sở'], ['TongDaGiam', 'Đã giảm'], ['NganSach', 'Ngân sách']],
   budgets: [['MaKHNS', 'Mã'], ['TenKH', 'Kế hoạch'], ['KyKeHoach', 'Kỳ'], ['SoTien', 'Ngân sách'], ['TrangThai', 'Trạng thái']],
-  reconciliation: [['MaBC', 'Báo cáo'], ['NgayCa', 'Ngày'], ['TenCa', 'Ca'], ['TienMat', 'Tiền mặt'], ['KhongTienMat', 'Không tiền mặt'], ['ChenhLech', 'Lệch khi bàn giao'], ['ThuPOS','Thu POS'], ['LechPOS','Bàn giao − POS'], ['SoHoaDonDaThu','Tiền HĐ đã trả gắn với ca'], ['LechSo','POS − HĐ'], ['ChoXacMinh','Chờ xác minh'], ['TrangThai', 'Trạng thái']],
+  reconciliation: [['MaBC', 'Báo cáo'], ['NgayCa', 'Ngày'], ['TenCa', 'Ca'], ['TienMat', 'Tiền mặt'], ['KhongTienMat', 'Chuyển khoản'], ['ChenhLech', 'Lệch khi bàn giao'], ['ThuPOS','Thu POS'], ['LechPOS','Bàn giao − POS'], ['SoHoaDonDaThu','Tiền HĐ đã trả gắn với ca'], ['LechSo','POS − HĐ'], ['ChoXacMinh','Chờ xác minh'], ['TrangThai', 'Trạng thái']],
 })[tab.value] || [])
 const fields = computed(() => ({
   vouchers: [['Loai', 'Loại', 'list', ['Thu', 'Chi']], ['NoiDung', 'Nội dung', 'text'], ['SoTien', 'Số tiền', 'number']],
@@ -191,11 +193,7 @@ useResume(() => {
 <template>
   <div class="ui-view ui-view--finance">
   <div class="qntd-module space-y-5 text-slate-800">
-    <header class="flex flex-wrap items-start justify-between gap-3"><div>
-      <p class="text-xs font-bold tracking-wider text-amber-600">PHÂN HỆ KẾ TOÁN VÀ MARKETING</p>
-      <h1 class="mt-1 text-2xl font-bold">Kế toán, khuyến mãi và báo cáo</h1>
-      <p class="mt-1 text-sm text-slate-500">Tải đúng dữ liệu theo quyền và cơ sở, tránh request dư thừa.</p>
-    </div><button class="rounded-lg border bg-white px-4 py-2 text-sm" :disabled="busy" @click="load">↻ Làm mới</button></header>
+    <header class="module-header flex flex-wrap items-start justify-between gap-3"><PageIntro page="finance" /><button class="rounded-lg border bg-white px-4 py-2 text-sm" :disabled="busy" @click="load">↻ Làm mới</button></header>
     <div v-if="error" role="alert" class="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{{ error }}</div>
     <div v-if="notice" class="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{{ notice }}</div>
     <div class="flex flex-wrap gap-2 rounded-xl border bg-white p-2">
@@ -211,12 +209,12 @@ useResume(() => {
         <button v-if="mayCreate" :disabled="busy || (needsEmployee && !employee)" class="rounded-lg bg-slate-800 px-3 py-2 text-sm text-white" @click="open()">+ Tạo mới</button>
       </div>
       <div v-if="tab === 'overview'" class="grid gap-3 md:grid-cols-3">
-        <div v-for="[key, title] in [['DoanhThuThanhToan', 'Doanh thu đã thu'], ['ThuKhac', 'Thu khác đã duyệt'], ['ChiKhac', 'Chi khác đã duyệt'], ['TongThu', 'Tổng thu'], ['ChenhLechThuChi', 'Chênh lệch thu – chi'], ['GiaoDichThanhCong', 'Giao dịch thành công']]" :key="key" class="rounded-xl bg-slate-50 p-5"><p class="text-sm text-slate-500">{{ title }}</p><strong class="mt-2 block text-2xl">{{ key === 'GiaoDichThanhCong' ? stats[key] || 0 : cash(stats[key]) }}</strong></div>
+        <div v-for="[key, title] in [['DoanhThuThanhToan', 'Doanh thu đã thanh toán'], ['ThuKhac', 'Thu nhập khác'], ['ChiKhac', 'Chi khác đã duyệt'], ['TongThu', 'Tổng thu'], ['ChenhLechThuChi', 'Chênh lệch thu – chi'], ['GiaoDichThanhCong', 'Giao dịch thành công']]" :key="key" class="rounded-xl bg-slate-50 p-5"><p class="text-sm text-slate-500"><IncomeLabel v-if="key === 'ThuKhac'" /><span v-else>{{ title }}</span></p><strong class="mt-2 block text-2xl">{{ key === 'GiaoDichThanhCong' ? stats[key] || 0 : cash(stats[key]) }}</strong></div>
         <p class="text-xs text-slate-500 md:col-span-3">Chênh lệch thu – chi chưa phải lợi nhuận vì chưa trừ đầy đủ giá vốn và chi phí vận hành.</p>
       </div>
       <template v-else>
         <p v-if="tab === 'performance'" class="mb-2 text-xs text-slate-500">Chênh doanh thu tính theo hóa đơn đã thanh toán tại cơ sở trong thời gian chương trình đến hiện tại so với khoảng liền trước dài bằng nhau. Có thể chịu ảnh hưởng của chương trình khác.</p>
-        <div class="overflow-x-auto"><table class="w-full min-w-[800px] text-left text-xs"><thead class="bg-slate-50"><tr><th v-for="[key, name] in columns" :key="key" class="p-3">{{ name }}</th><th class="p-3">Thao tác</th></tr></thead>
+        <div class="overflow-x-auto"><table class="w-full min-w-[800px] text-left text-xs"><thead class="bg-slate-50"><tr><th v-for="[key, name] in columns" :key="key" class="p-3">{{ name }}<small v-if="key === 'KhongTienMat'" class="payment-scope">Gồm cả QR và thẻ</small></th><th class="p-3">Thao tác</th></tr></thead>
           <tbody><tr v-for="row in rows" :key="row.MaPhieuThuChi || row.MaKM || row.MaKHNS || row.MaBC" class="border-t">
             <td v-for="[key] in columns" :key="key" class="p-3">{{ format(key, row[key]) }}</td><td class="min-w-44 p-3"><div class="flex flex-wrap gap-1">
               <span v-if="needsEmployee && row.TrangThai === 'Cho duyet' && (!employee || ownDocument(row))">{{ employee ? 'Chờ người khác duyệt' : 'Chọn người duyệt' }}</span>

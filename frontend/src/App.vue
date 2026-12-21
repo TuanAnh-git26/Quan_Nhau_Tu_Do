@@ -1,5 +1,6 @@
 
 <script setup>
+import { pages } from './pages'
 import { selectOwner, pending, syncError, sync, discard } from './services/outbox'
 import { watch, computed, onMounted, onUnmounted, ref } from 'vue'
 import {
@@ -59,19 +60,19 @@ const loginForm = ref({
 })
 
 const allNavigation = [
-  { id: 'dashboard', label: 'Tổng quan', icon: LayoutDashboard, uc: null },
-  { id: 'menu', label: 'Quản lý thực đơn', icon: Utensils, uc: 'UC2.1' },
-  { id: 'categories', label: 'Danh mục món', icon: ListTree, uc: 'UC2.1' },
-  { id: 'areas-tables', label: 'Khu vực và bàn', icon: Grid2X2, uc: 'UC1.2' },
-  { id: 'reservations', label: 'Đặt bàn', icon: CalendarDays, uc: 'UC1.1' },
-  { id: 'orders', label: 'Order / POS', icon: ClipboardList, uc: 'UC2.2' },
-  { id: 'bep-bar', label: 'Bếp / Bar', icon: ChefHat, uc: 'UC3.1' },
-  { id: 'complaints', label: 'Khiếu nại / sự cố', icon: MessageSquareWarning, uc: 'UC2.5' },
-  { id: 'inventory', label: 'Kho & mua hàng', icon: Boxes, uc: 'UC4.1' },
-  { id: 'cashier', label: 'Thu ngân và hóa đơn', icon: Receipt, uc: 'UC5.4' },
-  { id: 'hr', label: 'Nhân sự và tiền lương', icon: Users, uc: 'UC6.1' },
-  { id: 'finance', label: 'Kế toán và báo cáo', icon: BarChart3, uc: 'UC7.5' },
-  { id: 'system', label: 'Quản trị và hỗ trợ', icon: Settings, uc: null },
+  { id: 'dashboard', label: pages['dashboard'].title, icon: LayoutDashboard, uc: null },
+  { id: 'menu', label: pages['menu'].title, icon: Utensils, uc: 'UC2.1' },
+  { id: 'categories', label: pages['categories'].title, icon: ListTree, uc: 'UC2.1' },
+  { id: 'areas-tables', label: pages['areas-tables'].title, icon: Grid2X2, uc: 'UC1.2' },
+  { id: 'reservations', label: pages['reservations'].title, icon: CalendarDays, uc: 'UC1.1' },
+  { id: 'orders', label: pages['orders'].title, icon: ClipboardList, uc: 'UC2.2' },
+  { id: 'bep-bar', label: pages['bep-bar'].title, icon: ChefHat, uc: 'UC3.1' },
+  { id: 'complaints', label: pages['complaints'].title, icon: MessageSquareWarning, uc: 'UC2.5' },
+  { id: 'inventory', label: pages['inventory'].title, icon: Boxes, uc: 'UC4.1' },
+  { id: 'cashier', label: pages['cashier'].title, icon: Receipt, uc: 'UC5.4' },
+  { id: 'hr', label: pages['hr'].title, icon: Users, uc: 'UC6.1' },
+  { id: 'finance', label: pages['finance'].title, icon: BarChart3, uc: 'UC7.5' },
+  { id: 'system', label: pages['system'].title, icon: Settings, uc: null },
 ]
 
 const has = uc =>
@@ -189,7 +190,7 @@ function messageFrom(e, fallback) {
 function acceptProfile(data) {
   if (!data?.MaTK || !Array.isArray(data.Quyen)) {
     throw new Error(
-      'API không trả về đầy đủ thông tin tài khoản và quyền.'
+      'Không tải được đầy đủ thông tin tài khoản và quyền truy cập.'
     )
   }
 

@@ -1,4 +1,5 @@
 <script setup>
+import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
 import { PAGE_SIZE } from '../services/paging'
@@ -57,7 +58,7 @@ const pages=computed(()=>Math.max(1,Math.ceil(total.value/perPage)))
 const err=e=>Object.values(e?.response?.data?.errors||{}).flat().join(' ')||e?.response?.data?.message||e?.message||'Không thực hiện được thao tác.'
 const unwrap = value => Array.isArray(value) ? value : Array.isArray(value?.data) ? value.data : Array.isArray(value?.data?.data) ? value.data.data : []
 const rowsCount = value => Number(value?.total ?? value?.data?.total ?? unwrap(value).length)
-const apiNote = ref('')
+
 const status=v=>({ 'Hoat dong':'Hoạt động', 'Khoa':'Khóa', 'Moi':'Mới', 'Dang xu ly':'Đang xử lý', 'Cho phan hoi':'Chờ phản hồi', 'Da dong':'Đã đóng', 'Trung binh':'Trung bình', 'Thap':'Thấp', 'Cao':'Cao', 'Khan cap':'Khẩn cấp' })[v]||v||'—'
 async function init(opening = false){
   const initial = load(opening)
@@ -98,7 +99,7 @@ let requestId = 0
 async function load(opening = false) {
   const fetchList = opening === true ? api.openList : api.get
   const id = ++requestId
-  busy.value=true; error.value=''; apiNote.value=''
+  busy.value=true; error.value=''
   try {
     if (tab.value === 'password' || tab.value === 'roles') {
       rows.value=[]; total.value=0; return
@@ -109,13 +110,9 @@ async function load(opening = false) {
     const payload=response.data
     rows.value=unwrap(payload)
     total.value=rowsCount(payload)
-    apiNote.value=`${url}: ${total.value} bản ghi`
-    if (tab.value==='accounts' && total.value===0 && props.user?.MaTK) {
-      apiNote.value+=' · API trả về danh sách rỗng dù phiên admin đã tồn tại; cần kiểm tra query backend.'
-    }
   } catch (e) {
     if (id !== requestId) return
-    error.value=`Không tải được ${tab.value}: `+err(e)
+    error.value=`Không tải được dữ liệu: `+err(e)
     rows.value=[];total.value=0
   } finally { if (id === requestId) busy.value=false }
 }
@@ -211,12 +208,11 @@ useResume(() => {
 <template>
   <div class="ui-view ui-view--system">
   <div class="qntd-module space-y-5 text-slate-800">
-    <header class="flex flex-wrap items-center justify-between"><div><p class="text-xs font-bold tracking-wider text-amber-600">PHÂN HỆ QUẢN TRỊ </p><h1 class="mt-1 text-2xl font-bold">Tài khoản, phân quyền và hỗ trợ</h1></div><p class="text-sm text-slate-500">Đăng nhập: {{ user.TenDangNhap }}</p></header>
+    <header class="module-header flex flex-wrap items-center justify-between"><PageIntro page="system" /><p class="text-sm text-slate-500">Đăng nhập: {{ user.TenDangNhap }}</p></header>
     <div v-if="error" class="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{{ error }}</div><div v-if="notice" class="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{{ notice }}</div>
-    <p v-if="apiNote" class="text-xs text-slate-500">{{ apiNote }}</p>
     <div class="flex flex-wrap gap-2 rounded-xl border bg-white p-2"><button v-for="t in tabs" :key="t.id" class="rounded-lg px-4 py-2 text-sm font-semibold" :class="tab===t.id?'bg-slate-800 text-white':'hover:bg-slate-100'" @click="tab=t.id">{{ t.name }}</button></div>
     <section class="rounded-xl border bg-white p-4">
-      <template v-if="tab==='roles'"><div class="mb-4 flex flex-wrap items-center gap-2"><label class="text-sm">Chọn vai trò<select v-model="chosenRole" class="ml-2 w-auto rounded border p-2" @change="loadRights"><option v-for="role in roles" :key="role.MaVaiTro" :value="String(role.MaVaiTro)">{{ role.TenVaiTro }}</option></select></label><button class="rounded border px-4 py-2 text-sm disabled:opacity-50" :disabled="busy" @click="openRole">Thêm vai trò</button><button class="rounded bg-slate-800 px-4 py-2 text-sm text-white disabled:opacity-50" :disabled="busy" @click="saveRights">Lưu quyền</button></div><div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"><label v-for="[code,name] in allUcs" :key="code" class="flex items-start gap-2 rounded-lg border p-2 text-xs"><input v-model="roleRights" @change="rightsDirty = true" :value="code" type="checkbox" class="mt-0.5 w-auto" /><span>{{ code }} – {{ name }}</span></label></div></template>
+      <template v-if="tab==='roles'"><div class="mb-4 flex flex-wrap items-center gap-2"><label class="text-sm">Chọn vai trò<select v-model="chosenRole" class="ml-2 w-auto rounded border p-2" @change="loadRights"><option v-for="role in roles" :key="role.MaVaiTro" :value="String(role.MaVaiTro)">{{ role.TenVaiTro }}</option></select></label><button class="rounded border px-4 py-2 text-sm disabled:opacity-50" :disabled="busy" @click="openRole">Thêm vai trò</button><button class="rounded bg-slate-800 px-4 py-2 text-sm text-white disabled:opacity-50" :disabled="busy" @click="saveRights">Lưu quyền</button></div><div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"><label v-for="[code,name] in allUcs" :key="code" class="flex items-start gap-2 rounded-lg border p-2 text-xs"><input v-model="roleRights" @change="rightsDirty = true" :value="code" type="checkbox" class="mt-0.5 w-auto" /><span>{{ name }}</span></label></div></template>
       <template v-else-if="tab==='password'"><p class="mb-4 text-sm text-slate-500">Nên sử dụng mật khẩu dài, không dùng chung mật khẩu tài khoản cá nhân.</p><button class="rounded bg-slate-800 px-4 py-2 text-sm text-white" @click="open()">Đổi mật khẩu</button></template>
       <template v-else><div class="mb-4 flex flex-wrap items-center justify-between gap-3"><input v-if="['accounts','audit'].includes(tab)" v-model="query" @keyup.enter="page=1;load()" placeholder="Tìm kiếm..." class="max-w-xs rounded-lg border p-2 text-sm"/><div class="flex gap-2"><button class="rounded border px-4 py-2 text-sm" @click="page=1;load()">Làm mới</button><button v-if="['accounts','tickets'].includes(tab)" class="rounded bg-slate-800 px-4 py-2 text-sm text-white" @click="open()">+ Tạo mới</button></div></div>
         <div class="overflow-x-auto"><table class="w-full min-w-[850px] text-left text-xs"><thead class="bg-slate-50"><tr><th v-for="[key,name] in columns" :key="key" class="p-3">{{ name }}</th><th class="p-3">Thao tác</th></tr></thead><tbody><tr v-for="row in rows" :key="row.MaTK||row.MaNK||row.MaTicket" class="border-t"><td v-for="[key] in columns" :key="key" class="max-w-xs p-3 break-words">{{ ['TrangThai','MucUuTien'].includes(key)?status(row[key]):(row[key]??'—') }}</td><td class="p-3"><div class="flex gap-2"><button v-if="tab==='accounts'" @click="open(row)" class="rounded border px-2 py-1">Sửa</button><button v-if="tab==='accounts'" @click="openReset(row)" class="rounded border px-2 py-1">Đặt lại mật khẩu</button><button v-if="tab==='tickets' && ticketSteps(row).length" @click="open(row)" class="rounded border px-2 py-1">{{ support ? 'Xử lý' : 'Phản hồi' }}</button></div></td></tr><tr v-if="!rows.length"><td :colspan="columns.length+1" class="p-8 text-center text-slate-500">Không có dữ liệu.</td></tr></tbody></table></div>

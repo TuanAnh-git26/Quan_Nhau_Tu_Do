@@ -1,4 +1,5 @@
 <script setup>
+import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
 import { PAGE_SIZE } from '../services/paging'
@@ -220,8 +221,8 @@ useResume(() => {
 <template>
   <div class="ui-view ui-view--human-resources">
   <div class="qntd-module space-y-5 text-slate-800">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-      <div><p class="text-xs font-bold tracking-widest text-amber-600">PHÂN HỆ NHÂN SỰ </p><h1 class="mt-1 text-2xl font-bold">Nhân sự, chấm công và lương</h1></div>
+    <header class="module-header flex flex-wrap items-center justify-between gap-3">
+      <PageIntro page="hr" />
       <button class="rounded-lg border bg-white px-4 py-2 text-sm" @click="base().then(load)">↻ Làm mới</button>
     </header>
     <div v-if="contextError" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-700">{{ contextError }}</div>

@@ -1,5 +1,6 @@
 
 <script setup>
+import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -404,16 +405,8 @@ useResume(() => {
 
 <template>
   <div class="ui-view ui-view--menu-items">
-  <div class="page-heading">
-    <div>
-      <p class="eyebrow">THỰC ĐƠN NHÀ HÀNG</p>
-
-      <h1>Quản lý thực đơn</h1>
-
-      <p class="muted">
-        Theo dõi món ăn, đồ uống, giá bán và tình trạng phục vụ theo từng cơ sở.
-      </p>
-    </div>
+  <div class="module-header page-heading">
+    <PageIntro page="menu" />
 
     <div class="page-heading-actions">
       <button

@@ -1,4 +1,5 @@
 <script setup>
+import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import PaginationBar from '../components/PaginationBar.vue'
 import { PAGE_SIZE, usePagedRows } from '../services/paging'
@@ -263,7 +264,7 @@ function needsApproval(detail) {
 }
 function requestApproval(action) {
   if (!supervisors.value.length) {
-    error.value = 'Cơ sở chưa có Giám sát/Quản lý đang làm. Hãy cập nhật chức danh trong phân hệ Nhân sự.'
+    error.value = 'Cơ sở chưa có Giám sát/Quản lý đang làm. Hãy cập nhật chức danh tại mục Nhân sự và tiền lương.'
     return
   }
   pendingChange.value = action
@@ -406,8 +407,8 @@ useResume(() => {
     {{ item.NoiDung }} <button class="text-btn" @click="markReady(item)">Đã đọc</button>
   </div>
   <PaginationBar v-if="ready.length > PAGE_SIZE" v-model:page="readyPage" :total="ready.length" />
-  <div class="page-heading">
-    <div><p class="eyebrow">ĐIỀU HÀNH PHỤC VỤ</p><h1>Order / POS</h1><p class="muted">Lập order theo bàn, ghi nhận món gọi và chuyển yêu cầu đến Bếp hoặc quầy pha chế.</p></div>
+  <div class="module-header page-heading">
+    <PageIntro page="orders" />
     <div class="page-heading-actions"><button class="secondary-btn" :disabled="loading" @click="refreshAll">↻ Làm mới dữ liệu</button></div>
   </div>
   <div v-if="error" class="alert error">{{ error }}</div>
@@ -459,7 +460,7 @@ useResume(() => {
           <div v-if="!order.ChiTiet.length" class="empty-state">Order chưa có món. Chọn món từ danh sách bên trái.</div>
         </div>
         <div class="order-total"><span>Tạm tính</span><strong>{{ money(orderTotal) }}</strong></div>
-        <div v-if="orderCanEdit" class="order-actions"><button v-if="order.TrangThai === 'Dang mo' || order.ChiTiet.every(x => x.TrangThaiMon === 'Da huy')" class="secondary-btn danger-outline" @click="cancelOrder">{{ order.TrangThai === 'Dang mo' ? 'Hủy order nháp' : 'Kết thúc order rỗng' }}</button><button class="primary-btn" :disabled="saving || !(can('UC2.2') || can('UC2.4')) || !order.ChiTiet.some(x => (x.ChuaGui || order.local) && x.TrangThaiMon !== 'Da huy')" @click="sendOrder">{{ saving ? 'Đang gửi...' : order.TrangThai === 'Da gui' ? 'Gửi món bổ sung →' : 'Gửi Bếp / Bar →' }}</button></div>
+        <div v-if="orderCanEdit" class="order-actions"><button v-if="order.TrangThai === 'Dang mo' || order.ChiTiet.every(x => x.TrangThaiMon === 'Da huy')" class="secondary-btn danger-outline" @click="cancelOrder">{{ order.TrangThai === 'Dang mo' ? 'Hủy order nháp' : 'Kết thúc order rỗng' }}</button><button class="primary-btn" :disabled="saving || !(can('UC2.2') || can('UC2.4')) || !order.ChiTiet.some(x => (x.ChuaGui || order.local) && x.TrangThaiMon !== 'Da huy')" @click="sendOrder">{{ saving ? 'Đang gửi...' : order.TrangThai === 'Da gui' ? 'Gửi món bổ sung →' : 'Gửi món →' }}</button></div>
         <div v-else class="sent-note">Order đã gửi. Bạn có thể thêm món gọi thêm; món mới được ghi nhận riêng để Bếp/Bar tiếp nhận.</div>
       </template>
     </section>
@@ -502,7 +503,7 @@ useResume(() => {
     </form>
   </div>
 
-  <div v-if="employeeModal" class="modal-backdrop" @click.self="employeeModal = false"><form class="modal-card" @submit.prevent="createQuickEmployee"><div class="modal-heading"><div><p class="eyebrow">NHÂN SỰ PHỤ TRÁCH ORDER</p><h2>Tạo nhân viên dùng cho demo</h2></div><button type="button" class="close-btn" @click="employeeModal = false">×</button></div><p class="form-hint">Tạo hồ sơ tối thiểu để ghi nhận nhân viên lập order. Hồ sơ nhân sự đầy đủ thuộc phân hệ Nhân sự ở đợt sau.</p><label>Họ tên nhân viên <span>*</span><input v-model.trim="employeeName" required maxlength="150" placeholder="Nhập họ tên" /></label><label>Số điện thoại<input v-model.trim="employeePhone" maxlength="20" placeholder="Không bắt buộc" /></label><div class="modal-actions"><button type="button" class="secondary-btn" @click="employeeModal = false">Hủy</button><button type="submit" class="primary-btn" :disabled="saving">{{ saving ? 'Đang lưu...' : 'Tạo nhân viên' }}</button></div></form></div>
+  <div v-if="employeeModal" class="modal-backdrop" @click.self="employeeModal = false"><form class="modal-card" @submit.prevent="createQuickEmployee"><div class="modal-heading"><div><p class="eyebrow">NHÂN SỰ PHỤ TRÁCH ORDER</p><h2>Tạo nhân viên dùng cho demo</h2></div><button type="button" class="close-btn" @click="employeeModal = false">×</button></div><p class="form-hint">Tạo hồ sơ tối thiểu để ghi nhận nhân viên lập order. Bạn có thể bổ sung hồ sơ tại mục Nhân sự và tiền lương.</p><label>Họ tên nhân viên <span>*</span><input v-model.trim="employeeName" required maxlength="150" placeholder="Nhập họ tên" /></label><label>Số điện thoại<input v-model.trim="employeePhone" maxlength="20" placeholder="Không bắt buộc" /></label><div class="modal-actions"><button type="button" class="secondary-btn" @click="employeeModal = false">Hủy</button><button type="submit" class="primary-btn" :disabled="saving">{{ saving ? 'Đang lưu...' : 'Tạo nhân viên' }}</button></div></form></div>
 
   </div>
 </template>

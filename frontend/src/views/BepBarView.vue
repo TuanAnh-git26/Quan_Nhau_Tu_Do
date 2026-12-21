@@ -1,4 +1,5 @@
 <script setup>
+import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
 import PaginationBar from '../components/PaginationBar.vue'
@@ -240,12 +241,8 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
         <button class="primary-btn" :disabled="requesting">Đề nghị xuất kho</button>
       </form>
     </div>
-    <div class="kitchen-heading">
-      <div>
-        <div class="kitchen-eyebrow">PHÂN HỆ 3 · VẬN HÀNH CHẾ BIẾN</div>
-        <h1>Bếp &amp; Bar</h1>
-        <p>Theo dõi món đã gửi, tiếp nhận và cập nhật tiến độ chế biến theo từng bộ phận.</p>
-      </div>
+    <div class="module-header kitchen-heading">
+      <PageIntro page="bep-bar" />
       <div class="kitchen-heading-actions">
         <label class="branch-field">
           <span>Cơ sở</span>
@@ -290,7 +287,7 @@ useResume(() => selectedBranch.value ? loadItems(true) : loadInitial(), {
       </div>
       <div class="kitchen-stat kitchen-refresh-stat">
         <span class="live-dot"></span>
-        <div><strong>Tự làm mới</strong><small>{{ connected ? 'WebSocket' : 'Dự phòng 5 giây' }}</small></div>
+        <div><strong>Tự làm mới</strong><small>{{ connected ? 'Theo thời gian thực' : 'Mỗi 5 giây' }}</small></div>
       </div>
     </div>
 

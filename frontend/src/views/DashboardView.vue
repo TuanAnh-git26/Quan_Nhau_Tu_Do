@@ -1,4 +1,6 @@
 <script setup>
+import IncomeLabel from '../components/IncomeLabel.vue'
+import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import api from '../services/api'
@@ -148,12 +150,8 @@ useResume(() => selectedBranch.value ? loadMetrics(false, true) : loadBranches()
 <template>
   <div class="ui-view ui-view--dashboard">
   <div class="qntd-module space-y-5 text-slate-800">
-    <header class="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <p class="text-xs font-bold tracking-wider text-amber-600">HỆ THỐNG QUẢN LÝ QUÁN NHẬU TỰ DO</p>
-        <h1 class="mt-1 text-2xl font-bold">Tổng quan hoạt động</h1>
-        <p class="mt-1 text-sm text-slate-500">Hiển thị theo cơ sở và quyền được cấp cho {{ user.HoTen || user.TenDangNhap }}.</p>
-      </div>
+    <header class="module-header flex flex-wrap items-start justify-between gap-3">
+      <PageIntro page="dashboard" />
       <button class="rounded-lg border bg-white px-4 py-2 text-sm disabled:opacity-50" :disabled="loadingBranches || loadingMetrics" @click="refresh">↻ Làm mới</button>
     </header>
 
@@ -178,12 +176,12 @@ useResume(() => selectedBranch.value ? loadMetrics(false, true) : loadBranches()
       <div v-if="finance" class="dash-grid">
         <article v-for="[key, label] in [
           ['DoanhThuThanhToan', 'Doanh thu đã thanh toán'],
-          ['ThuKhac', 'Thu khác đã duyệt'],
+          ['ThuKhac', 'Thu nhập khác'],
           ['ChiKhac', 'Chi khác đã duyệt'],
           ['TongThu', 'Tổng thu'],
           ['ChenhLechThuChi', 'Chênh lệch thu – chi (chưa phải lợi nhuận)'],
         ]" :key="key" class="dash-card rounded-xl border bg-white p-5">
-          <p class="text-sm text-slate-500">{{ label }}</p>
+          <p class="text-sm text-slate-500"><IncomeLabel v-if="key === 'ThuKhac'" /><span v-else>{{ label }}</span></p>
           <strong class="mt-2 block text-xl">{{ money(finance[key]) }}</strong>
         </article>
         <article class="dash-card rounded-xl border bg-white p-5"><p class="text-sm text-slate-500">Giao dịch thành công</p><strong class="mt-2 block text-xl">{{ finance.GiaoDichThanhCong || 0 }}</strong></article>
@@ -199,7 +197,7 @@ useResume(() => selectedBranch.value ? loadMetrics(false, true) : loadBranches()
           </div>
         </div>
       </article>
-      <p class="text-xs text-slate-500">Số liệu theo API báo cáo tài chính; chưa bao gồm đầy đủ giá vốn, chi phí lương và tất cả chi phí vận hành.</p>
+      <p class="text-xs text-slate-500">Số liệu chưa bao gồm đầy đủ giá vốn, tiền lương và các chi phí vận hành.</p>
     </div>
 
     <div v-if="(maySeeInventory && inventory) || (maySeeFinance && finance)" class="dash-block">

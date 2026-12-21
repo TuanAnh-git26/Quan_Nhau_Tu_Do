@@ -1,4 +1,5 @@
 <script setup>
+import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -238,8 +239,8 @@ useResume(async () => {
 
 <template>
   <div class="ui-view ui-view--reservations">
-  <div class="page-heading">
-    <div><p class="eyebrow">TIẾP ĐÓN KHÁCH HÀNG</p><h1>Quản lý đặt bàn</h1><p class="muted">Tiếp nhận yêu cầu, kiểm tra bàn trống và theo dõi tình trạng đặt chỗ.</p></div>
+  <div class="module-header page-heading">
+    <PageIntro page="reservations" />
     <div class="page-heading-actions"><button class="primary-btn" @click="openCreate">＋ Tạo phiếu đặt bàn</button></div>
   </div>
 

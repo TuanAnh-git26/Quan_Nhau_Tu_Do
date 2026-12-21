@@ -320,3 +320,67 @@ button:disabled { opacity: .53; cursor: not-allowed !important; }
   html, .app-shell .main-content { scroll-behavior:auto; }
   .app-shell *, #app > .grid.min-h-screen * { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
 }
+
+/* Shared page heading. Keep each screen's action controls in their existing order. */
+.app-shell .ui-view .module-header:has(> .page-intro) {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:16px;
+  padding:clamp(16px, 2vw, 24px);
+  border:1px solid var(--ui-border);
+  border-radius:var(--ui-radius);
+  background:linear-gradient(110deg,#fff 30%,#fff8ef);
+  box-shadow:var(--ui-shadow);
+}
+.app-shell .ui-view .module-header > .page-intro { flex:1 1 310px; min-width:0; }
+.app-shell .ui-view .module-header > .page-intro h1 {
+  margin:0;
+  color:var(--ui-ink);
+  font-size:clamp(22px,2vw,28px);
+  font-weight:800;
+  line-height:1.25;
+  letter-spacing:-.025em;
+}
+.app-shell .ui-view .module-header > .page-intro p {
+  margin:6px 0 0;
+  font-size:13px;
+  line-height:1.55;
+  color:#526981;
+  font-weight:400;
+}
+.app-shell .ui-view .payment-scope {
+  display:block; font-size:11px; font-weight:400; line-height:1.45; color:#526981;
+}
+@media (max-width:1000px) {
+  .app-shell .ui-view .module-header:has(> .page-intro) { flex-direction:column; align-items:stretch; }
+  .app-shell .ui-view .module-header > .page-intro { flex:auto; }
+  .app-shell .ui-view--cashier .module-header > .grid { min-width:0; }
+}
+.app-shell .module-header .inventory-heading-tools {
+  align-items:flex-end;
+  flex-wrap:wrap;
+  max-width:100%;
+}
+.app-shell .module-header .inventory-branch-select {
+  flex-direction:column;
+  align-items:stretch;
+  gap:6px;
+  min-width:0;
+  max-width:100%;
+}
+.app-shell .module-header .inventory-branch-select select { min-width:0; max-width:100%; }
+.app-shell .ui-view--cashier .module-header > .grid { flex:2 1 620px; min-width:0; }
+.app-shell .ui-view--cashier .module-header select { min-width:0; text-overflow:ellipsis; }
+.app-shell .handover-amounts > div { display:flex; flex-direction:column; justify-content:space-between; gap:6px; }
+.app-shell .handover-amounts b { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+@media (max-width:1000px) {
+  .app-shell .ui-view--cashier .module-header > .grid { flex:auto; }
+  .app-shell .module-header .inventory-heading-tools { justify-content:flex-start; }
+}
+@media (max-width:640px) {
+  .app-shell .module-header .inventory-branch-select { width:100%; }
+  .app-shell .handover-amounts { grid-template-columns:1fr; }
+  .app-shell .handover-amounts > div { flex-direction:row; align-items:baseline; }
+}

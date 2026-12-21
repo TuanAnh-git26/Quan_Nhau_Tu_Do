@@ -1,4 +1,5 @@
 <script setup>
+import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -209,12 +210,8 @@ useResume(async () => {
 
 <template>
   <div class="ui-view ui-view--areas-tables">
-  <div class="page-heading">
-    <div>
-      <p class="eyebrow">SƠ ĐỒ PHỤC VỤ</p>
-      <h1>Quản lý khu vực và bàn</h1>
-      <p class="muted">Thiết lập khu vực, sức chứa và tình trạng bàn tại từng cơ sở.</p>
-    </div>
+  <div class="module-header page-heading">
+    <PageIntro page="areas-tables" />
     <div class="page-heading-actions"><button class="secondary-btn" :disabled="loading" @click="loadAll">↻ Làm mới</button></div>
   </div>
 

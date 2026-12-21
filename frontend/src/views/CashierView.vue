@@ -2,12 +2,8 @@
   <div class="ui-view ui-view--cashier">
   <div class="qntd-module min-h-screen bg-slate-50 p-4 text-slate-800 md:p-6">
     <div class="mx-auto max-w-7xl space-y-5">
-      <header class="flex flex-col gap-4 rounded-2xl bg-white p-5 shadow-sm md:flex-row md:items-center md:justify-between">
-        <div>
-          <p class="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">Quán Nhậu Tự Do </p>
-          <h1 class="mt-1 text-2xl font-bold">Thu ngân & thanh toán</h1>
-          <p class="mt-1 text-sm text-slate-500">Kiểm tra order, lập hóa đơn, thu tiền và bàn giao ca.</p>
-        </div>
+      <header class="module-header">
+        <PageIntro page="cashier" />
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-3 md:min-w-[620px]">
           <label class="text-xs font-semibold text-slate-600">Cơ sở
             <select v-model="MaCS" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" @change="loadContext">
@@ -187,7 +183,7 @@
             <div v-if="selectedInvoice.ThanhToan?.length" class="mt-5 border-t border-slate-200 pt-4">
               <h3 class="mb-2 font-semibold">Lịch sử giao dịch</h3>
               <div v-for="payment in selectedInvoice.ThanhToan" :key="payment.MaTT" class="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 text-sm">
-                <div><p class="font-semibold">{{ payment.HinhThuc }} · {{ money(payment.SoTien) }}</p><p class="text-xs text-slate-500">{{ dateTime(payment.ThoiGian) }} · {{ payment.MaGiaoDichCong || payment.MaYeuCau }}</p></div>
+                <div><p class="font-semibold">{{ paymentLabel(payment.HinhThuc) }} · {{ money(payment.SoTien) }}</p><p class="text-xs text-slate-500">{{ dateTime(payment.ThoiGian) }} · {{ payment.MaGiaoDichCong || payment.MaYeuCau }}</p></div>
                 <div class="flex items-center gap-2"><span class="rounded-full px-2 py-1 text-xs font-semibold" :class="payment.TrangThaiGD === 'Thanh cong' ? 'bg-emerald-100 text-emerald-800' : payment.TrangThaiGD === 'Cho doi soat' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'">{{ statusText(payment.TrangThaiGD) }}</span><button v-if="payment.TrangThaiGD === 'Cho doi soat'" type="button" :disabled="busy" @click="confirmPayment(payment.MaTT)" class="rounded-lg border border-emerald-300 px-2 py-1 text-xs font-semibold text-emerald-700">Tra cứu tại cổng</button></div>
               </div>
             </div>
@@ -198,15 +194,15 @@
       <!-- Đối soát cuối ca -->
       <section v-else class="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
         <div class="min-w-0 rounded-2xl bg-white p-4 shadow-sm md:p-5">
-          <h2 class="text-lg font-bold">Đối soát & bàn giao ca</h2>
-          <p class="mt-1 text-sm text-slate-500">Số tiền mặt nhập vào là số kiểm đếm thực tế; hệ thống tự so sánh với giao dịch tiền mặt thành công.</p>
+          <h2 class="text-lg font-bold">Đối soát và bàn giao ca</h2>
+          <p class="mt-1 text-sm text-slate-500">Nhập số tiền mặt đã kiểm đếm để đối chiếu. Mục Chuyển khoản bao gồm cả QR và thẻ.</p>
           <div class="mt-4 grid gap-3 sm:grid-cols-2">
             <label class="text-xs font-semibold text-slate-600">Ngày ca<input v-model="shiftDate" type="date" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
             <div class="flex items-end"><button type="button" :disabled="!MaCS || !MaCa" @click="loadShiftSummary" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">Tải số liệu ca</button></div>
           </div>
           <div v-if="shiftSummary" class="mt-4 space-y-3">
-            <div class="grid grid-cols-2 gap-3"><div class="rounded-xl bg-slate-50 p-3"><p class="text-xs text-slate-500">Tiền mặt theo hệ thống</p><p class="mt-1 text-lg font-bold">{{ money(shiftSummary.TienMatHeThong) }}</p></div><div class="rounded-xl bg-slate-50 p-3"><p class="text-xs text-slate-500">Không tiền mặt</p><p class="mt-1 text-lg font-bold">{{ money(shiftSummary.KhongTienMatHeThong) }}</p></div><div class="rounded-xl bg-amber-50 p-3"><p class="text-xs text-amber-700">Giao dịch chờ đối soát</p><p class="mt-1 text-lg font-bold text-amber-800">{{ money(shiftSummary.GiaoDichChoDoiSoat) }}</p></div><div class="rounded-xl bg-slate-50 p-3"><p class="text-xs text-slate-500">Tổng thu thành công</p><p class="mt-1 text-lg font-bold">{{ money(shiftSummary.TongThuThanhCong) }}</p></div></div>
-            <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="border-b text-left text-xs text-slate-500"><tr><th class="py-2">Hình thức</th><th class="py-2 text-right">Thành công</th><th class="py-2 text-right">Chờ</th><th class="py-2 text-right">Thất bại</th></tr></thead><tbody><tr v-for="row in shiftSummary.TheoHinhThuc" :key="row.HinhThuc" class="border-b border-slate-100"><td class="py-2">{{ row.HinhThuc }}</td><td class="py-2 text-right">{{ money(row.ThanhCong) }}</td><td class="py-2 text-right">{{ money(row.ChoDoiSoat) }}</td><td class="py-2 text-right">{{ money(row.ThatBai) }}</td></tr></tbody></table></div>
+            <div class="grid grid-cols-2 gap-3"><div class="rounded-xl bg-slate-50 p-3"><p class="text-xs text-slate-500">Tiền mặt theo hệ thống</p><p class="mt-1 text-lg font-bold">{{ money(shiftSummary.TienMatHeThong) }}</p></div><div class="rounded-xl bg-slate-50 p-3"><p class="text-xs text-slate-500">Chuyển khoản</p><p class="mt-1 text-lg font-bold">{{ money(shiftSummary.KhongTienMatHeThong) }}</p></div><div class="rounded-xl bg-amber-50 p-3"><p class="text-xs text-amber-700">Giao dịch chờ đối soát</p><p class="mt-1 text-lg font-bold text-amber-800">{{ money(shiftSummary.GiaoDichChoDoiSoat) }}</p></div><div class="rounded-xl bg-slate-50 p-3"><p class="text-xs text-slate-500">Tổng thu thành công</p><p class="mt-1 text-lg font-bold">{{ money(shiftSummary.TongThuThanhCong) }}</p></div></div>
+            <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="border-b text-left text-xs text-slate-500"><tr><th class="py-2">Hình thức</th><th class="py-2 text-right">Thành công</th><th class="py-2 text-right">Chờ</th><th class="py-2 text-right">Thất bại</th></tr></thead><tbody><tr v-for="row in shiftSummary.TheoHinhThuc" :key="row.HinhThuc" class="border-b border-slate-100"><td class="py-2">{{ paymentLabel(row.HinhThuc) }}</td><td class="py-2 text-right">{{ money(row.ThanhCong) }}</td><td class="py-2 text-right">{{ money(row.ChoDoiSoat) }}</td><td class="py-2 text-right">{{ money(row.ThatBai) }}</td></tr></tbody></table></div>
           </div>
           <div class="mt-5 border-t border-slate-200 pt-4">
             <label class="text-xs font-semibold text-slate-600">Tiền mặt kiểm đếm thực tế (VNĐ)<input v-model.number="cashCounted" type="number" min="0" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
@@ -216,11 +212,11 @@
         </div>
 
         <div class="min-w-0 rounded-2xl bg-white p-4 shadow-sm md:p-5">
-          <div class="flex items-center justify-between gap-3"><div><h2 class="text-lg font-bold">Lịch sử bàn giao</h2><p class="text-sm text-slate-500">Theo dõi trạng thái đối soát báo cáo ca.</p></div><button type="button" @click="loadReports(1)" class="rounded-lg border px-3 py-2 text-sm font-semibold">Làm mới</button></div>
+          <div class="flex items-center justify-between gap-3"><div><h2 class="text-lg font-bold">Lịch sử bàn giao</h2><p class="text-sm text-slate-500">Mục Chuyển khoản bao gồm cả QR và thẻ.</p></div><button type="button" @click="loadReports(1)" class="rounded-lg border px-3 py-2 text-sm font-semibold">Làm mới</button></div>
           <div class="mt-4 space-y-3">
             <div v-for="report in reports.data || []" :key="report.MaBC" class="rounded-xl border border-slate-200 p-4">
               <div class="flex flex-wrap items-center justify-between gap-2"><div><p class="font-bold">{{ report.TenCa }} · {{ report.NgayCa }}</p><p class="text-xs text-slate-500">Báo cáo #{{ report.MaBC }} · {{ report.NhanVienBanGiao || `NV #${report.MaNVBanGiao}` }}</p></div><span class="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">{{ statusText(report.TrangThai) }}</span></div>
-              <div class="mt-3 grid grid-cols-3 gap-2 text-sm"><div><p class="text-xs text-slate-500">Tiền mặt kiểm đếm</p><b>{{ money(report.TienMat) }}</b></div><div><p class="text-xs text-slate-500">Không tiền mặt</p><b>{{ money(report.KhongTienMat) }}</b></div><div><p class="text-xs text-slate-500">Chênh lệch</p><b :class="Number(report.ChenhLech) === 0 ? 'text-emerald-700' : 'text-rose-700'">{{ money(report.ChenhLech) }}</b></div></div>
+              <div class="handover-amounts mt-3 grid grid-cols-3 gap-2 text-sm"><div><p class="text-xs text-slate-500">Tiền mặt kiểm đếm</p><b>{{ money(report.TienMat) }}</b></div><div><p class="text-xs text-slate-500">Chuyển khoản</p><b>{{ money(report.KhongTienMat) }}</b></div><div><p class="text-xs text-slate-500">Chênh lệch</p><b :class="Number(report.ChenhLech) === 0 ? 'text-emerald-700' : 'text-rose-700'">{{ money(report.ChenhLech) }}</b></div></div>
               <button v-if="report.TrangThai !== 'Da doi soat'" type="button" :disabled="busy" @click="confirmReport(report.MaBC)" class="mt-3 rounded-lg border border-emerald-300 px-3 py-2 text-xs font-semibold text-emerald-700">Xác nhận đã đối soát</button>
             </div>
             <div v-if="!reports.data?.length" class="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-400">Chưa có báo cáo bàn giao.</div>
@@ -235,6 +231,7 @@
 </template>
 
 <script setup>
+import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
 import { PAGE_SIZE } from '../services/paging'
@@ -301,6 +298,10 @@ function dateTime(value) {
   const date = new Date(String(value).replace(' ', 'T'))
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('vi-VN')
 }
+function paymentLabel(method) {
+  return { 'Tien mat': 'Tiền mặt', The: 'Thẻ ngân hàng', 'Chuyen khoan': 'Chuyển khoản', 'Chuyen khoan/QR': 'Chuyển khoản/QR' }[method] || method
+}
+
 function statusText(value) {
   const map = {
     'Dang mo': 'Đang mở', 'Da gui': 'Đã gửi', 'Dang thanh toan': 'Đang thanh toán',
@@ -375,7 +376,7 @@ async function loadContext(resuming = false, opening = false, silent = false) {
         shiftDate.value = previous.toLocaleDateString('sv-SE')
       }
     }
-    if (!employees.value.length) error.value = 'Cơ sở chưa có nhân viên hoạt động. Kiểm tra dữ liệu nhân viên trong phân hệ Nhân sự.'
+    if (!employees.value.length) error.value = 'Cơ sở chưa có nhân viên hoạt động. Kiểm tra dữ liệu nhân viên tại mục Nhân sự và tiền lương.'
 
   } catch (err) { error.value = messageFromException(err) }
 }

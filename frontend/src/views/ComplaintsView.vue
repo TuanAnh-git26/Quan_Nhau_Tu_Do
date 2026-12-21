@@ -1,4 +1,5 @@
 <script setup>
+import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { PAGE_SIZE } from '../services/paging'
 import { computed, onMounted, ref } from 'vue'
@@ -126,8 +127,8 @@ useResume(() => {
 <template>
   <div class="ui-view ui-view--complaints">
   <div class="complaints-page">
-    <header class="heading">
-      <div><p class="eyebrow">UC2.5 · PHÂN HỆ ORDER / PHỤC VỤ</p><h1>Phiếu khiếu nại & sự cố</h1><p>Tiếp nhận theo bàn, theo dõi xử lý và nhật ký tại từng cơ sở.</p></div>
+    <header class="module-header heading">
+      <PageIntro page="complaints" />
       <button class="btn primary" :disabled="!canCreate || loading" @click="openCreate">+ Tạo phiếu khiếu nại</button>
     </header>
     <p v-if="!loading && !canCreate && !error" class="hint">Cần liên kết tài khoản với nhân viên đang làm tại cơ sở để tạo phiếu.</p>

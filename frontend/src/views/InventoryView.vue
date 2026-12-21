@@ -1,4 +1,5 @@
 <script setup>
+import PageIntro from '../components/PageIntro.vue'
 import { useResume } from '../services/resume'
 import { useSection } from '../services/navigation'
 import PaginationBar from '../components/PaginationBar.vue'
@@ -238,7 +239,7 @@ async function loadAll(opening = false) {
       employeeId.value = activeEmployees.value.length ? String(activeEmployees.value[0].MaNV) : ''
     }
   } catch (err) {
-    handleError(err, 'Không tải được dữ liệu kho. Kiểm tra API Đợt 4 và kết nối máy chủ.')
+    handleError(err, 'Không tải được dữ liệu kho. Vui lòng kiểm tra kết nối và thử lại.')
   } finally {
     if (id === inventoryRequest) loading.value = false
   }
@@ -593,12 +594,8 @@ useResume(async () => {
 
 <template>
   <div class="ui-view ui-view--inventory">
-  <div class="page-heading inventory-heading">
-    <div>
-      <p class="eyebrow">QUẢN LÝ KHO & MUA HÀNG</p>
-      <h1>Kho và nguyên liệu</h1>
-      <p class="muted">Theo dõi nhập – xuất – tồn, nhà cung cấp, đơn mua hàng và định mức món.</p>
-    </div>
+  <div class="module-header page-heading inventory-heading">
+    <PageIntro page="inventory" />
     <div class="inventory-heading-tools">
       <label class="inventory-branch-select">
         <span>Cơ sở</span>
