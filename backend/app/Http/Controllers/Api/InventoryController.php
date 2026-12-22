@@ -175,7 +175,9 @@ class InventoryController extends Controller
             'SoNguyenLieuCanNhap' => (int) ($summary->SoNguyenLieuCanNhap ?? 0),
             'SoNhaCungCap' => DB::table('NHA_CUNG_CAP')
                 ->where('TrangThai', 'Dang hop tac')
-                ->where('Email', '<>', self::SYSTEM_SUPPLIER_EMAIL)
+                ->where(function ($q) {
+                    $q->whereNull('Email')->orWhere('Email', '<>', self::SYSTEM_SUPPLIER_EMAIL);
+                })
                 ->count(),
             'POChoDuyet' => DB::table('DON_DAT_HANG')
                 ->where('MaCS', $branchId)

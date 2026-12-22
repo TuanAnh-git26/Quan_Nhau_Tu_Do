@@ -14,6 +14,10 @@ class Nhom8DemoSeeder extends Seeder
     private const MARKER = 'Nhom8DemoV1';
 
     // Danh mục, món, giá, nguyên liệu chính, nhà cung cấp.
+    private const GUEST_NOTE = 'Khách mẫu M08';
+    private const GUESTS = ['Minh Châu', 'Anh Khoa', 'Hải Đăng', 'Nhật Minh', 'Tuệ Lâm', 'Bảo Anh', 'Thành Đạt',
+        'Ngọc Anh', 'Hà My', 'Quang Huy', 'Đức Anh', 'Mai Phương', 'Gia Hân'];
+
     private const MENU = [
         ['Gà bản', 'Gà nướng mắc khén', 219000, 'Gà ta', 'Nông trại Đồi Xanh'],
         ['Bò chảo', 'Bò sốt tiêu xanh', 159000, 'Thăn bò', 'Thực phẩm Đồng Cỏ'],
@@ -69,7 +73,8 @@ class Nhom8DemoSeeder extends Seeder
                 throw new RuntimeException('Cần có cơ sở đang hoạt động trước khi nạp mẫu.');
             }
             if (DB::table('NHAT_KY')->where('DoiTuong', self::MARKER)->lockForUpdate()->exists()) {
-                $this->command?->info('Bộ mẫu Nhóm 8 đã có, bỏ qua.');
+                $count = $this->completeDemoPhones();
+                $this->command?->info("Đã có bộ mẫu Nhóm 8. Bổ sung $count số điện thoại mẫu còn thiếu.");
                 return;
             }
 
@@ -98,6 +103,28 @@ class Nhom8DemoSeeder extends Seeder
                 'NoiDungThayDoi' => "Nạp 13 bộ dữ liệu mẫu tại $branch->TenCS"]);
             $this->command?->info("Đã thêm 13 bộ mẫu tại $branch->TenCS.");
         });
+    }
+
+    private function demoPhone(int $index): string
+    {
+        // Số giả lập thuộc dải 555-0100 đến 555-0199 dành cho minh họa.
+        return sprintf('+120255501%02d', $index);
+    }
+
+    private function completeDemoPhones(): int
+    {
+        $updated = 0;
+        foreach (self::GUESTS as $i => $name) {
+            $updated += DB::table('KHACH_HANG')
+                ->where('GhiChu', self::GUEST_NOTE)
+                ->where('HoTen', $name)
+                ->where(function ($q) {
+                    $q->whereNull('SDT')->orWhere('SDT', '');
+                })
+                ->update(['SDT' => $this->demoPhone($i)]);
+        }
+
+        return $updated;
     }
 
     private function add(string $table, array $fields): int
@@ -180,9 +207,9 @@ class Nhom8DemoSeeder extends Seeder
         $number = sprintf('M08-%02d', $i + 1);
         $table = $this->add('BAN', ['MaKV' => $zone, 'SoBan' => $number, 'SoCho' => 4 + 2 * ($i % 3),
             'TrangThai' => 'Dang phuc vu']);
-        $names = ['Minh Châu', 'Anh Khoa', 'Hải Đăng', 'Nhật Minh', 'Tuệ Lâm', 'Bảo Anh', 'Thành Đạt',
-            'Ngọc Anh', 'Hà My', 'Quang Huy', 'Đức Anh', 'Mai Phương', 'Gia Hân'];
-        $guest = $this->add('KHACH_HANG', ['HoTen' => $names[$i], 'GhiChu' => 'Khách mẫu M08']);
+        $guest = $this->add('KHACH_HANG', [
+            'HoTen' => self::GUESTS[$i], 'SDT' => $this->demoPhone($i), 'GhiChu' => self::GUEST_NOTE,
+        ]);
         $arrival = $this->now->addDay()->setTime(17 + $i % 4, 30);
         $reservation = $this->add('DAT_BAN', ['MaKH' => $guest, 'MaNV' => $this->staff[12],
             'ThoiGianDen' => $arrival, 'ThoiGianKetThucDuKien' => $arrival->addHours(2),

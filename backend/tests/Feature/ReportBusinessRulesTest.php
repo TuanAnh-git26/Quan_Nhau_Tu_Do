@@ -76,6 +76,40 @@ class ReportBusinessRulesTest extends TestCase
             ->whereRaw('DATE(t.ThoiGian) = r.NgayCa AND TIME(t.ThoiGian) BETWEEN ca.GioVao AND ca.GioRa')->count());
     }
 
+    public function test_demo_repairs_only_missing_sample_phones(): void
+    {
+        $this->branch();
+        $this->seed(RolePermissionSeeder::class);
+        $this->seed(Nhom8DemoSeeder::class);
+        $guests = DB::table('KHACH_HANG')->where('GhiChu', 'Khách mẫu M08')->orderBy('MaKH')->get();
+        $this->assertCount(13, $guests->pluck('SDT')->unique());
+        foreach ($guests as $guest) {
+            $this->assertMatchesRegularExpression('/^[+][0-9]{11}$/', $guest->SDT);
+        }
+        DB::table('KHACH_HANG')->where('MaKH', $guests[0]->MaKH)->update(['SDT' => null]);
+        DB::table('KHACH_HANG')->where('MaKH', $guests[1]->MaKH)->update(['SDT' => '0900000001']);
+        $id = DB::table('KHACH_HANG')->insertGetId(['HoTen' => $guests[0]->HoTen], 'MaKH');
+        $this->seed(Nhom8DemoSeeder::class);
+        $this->assertDatabaseHas('KHACH_HANG', ['MaKH' => $guests[0]->MaKH, 'SDT' => $guests[0]->SDT]);
+        $this->assertDatabaseHas('KHACH_HANG', ['MaKH' => $guests[1]->MaKH, 'SDT' => '0900000001']);
+        $this->assertDatabaseHas('KHACH_HANG', ['MaKH' => $id, 'SDT' => null]);
+    }
+
+    public function test_dashboard_counts_active_suppliers_without_email_and_excludes_internal_supplier(): void
+    {
+        $branch = $this->branch();
+        $this->signIn($this->identity($branch, ['UC4.1'], 'Kho'), $branch);
+        $url = "/api/inventory/dashboard?MaCS=$branch";
+        $before = $this->getJson($url)->assertOk()->json('SoNhaCungCap');
+        DB::table('NHA_CUNG_CAP')->insert([
+            ['TenNCC' => 'Không email', 'Email' => null, 'TrangThai' => 'Dang hop tac'],
+            ['TenNCC' => 'Có email', 'Email' => 'sample@example.invalid', 'TrangThai' => 'Dang hop tac'],
+            ['TenNCC' => 'Nội bộ', 'Email' => 'system-stocktake@local.invalid', 'TrangThai' => 'Dang hop tac'],
+            ['TenNCC' => 'Đã ngừng', 'Email' => null, 'TrangThai' => 'Ngung hop tac'],
+        ]);
+        $this->getJson($url)->assertOk()->assertJsonPath('SoNhaCungCap', $before + 2);
+    }
+
     private function branch(): int
     {
         return DB::table('CO_SO')->insertGetId([
